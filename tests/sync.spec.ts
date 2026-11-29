@@ -272,6 +272,48 @@ test("private Data API and two offline devices reconcile records and conflicts",
         default_sets: null,
       }),
     ]);
+
+    // A phone can report online while its expired session is still refreshing.
+    await saved.getByRole("button", { name: "Resume" }).click();
+    await expect(first.page.locator(".logged")).toHaveCount(1);
+    await first.page.getByRole("button", { name: "Add set" }).click();
+    await first.page.getByLabel("Set 2 weight in lb").fill("72");
+    const refreshUrl = "**/auth/v1/token?grant_type=refresh_token";
+    let releaseRefresh!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    await first.page.route(refreshUrl, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await first.page.evaluate(() => {
+        const key = "sb-127-auth-token";
+        const session = JSON.parse(localStorage.getItem(key) ?? "null");
+        session.expires_at = Math.floor(Date.now() / 1000) - 60;
+        localStorage.setItem(key, JSON.stringify(session));
+      });
+      const refreshing = first.page.waitForRequest(refreshUrl);
+      await first.page.reload();
+      await refreshing;
+      await expect(first.page.getByLabel("Set 2 weight in lb")).toHaveValue(
+        "72",
+      );
+      await expect(first.page.locator(".logged")).toHaveCount(1);
+      const reps = first.page.getByLabel("Set 2 reps");
+      await reps.fill("7");
+      await reps.press("Enter");
+      await expect(first.page.locator(".logged")).toHaveCount(2);
+    } finally {
+      releaseRefresh();
+    }
+    await expect(
+      first.page.getByRole("button", { name: "Synced", exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => sets(await read(), o).map((r) => r.amount))
+      .toEqual([8, 7]);
   } finally {
     for (const ctx of contexts) await ctx.close();
     for (const id of users) await admin.auth.admin.deleteUser(id);

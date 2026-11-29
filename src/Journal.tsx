@@ -18,6 +18,7 @@ import { type FinishPrompt, FinishWorkout } from "./components/FinishWorkout";
 import { ExerciseDetail, Library } from "./components/Library";
 import { Routines } from "./components/Routines";
 import { Settings } from "./components/Settings";
+import { StartupScreen } from "./components/StartupScreen";
 import { Context, Modal } from "./components/shared";
 import { Saved, TimerBar, WorkoutView } from "./components/Workout";
 import { diff } from "./data/merge";
@@ -41,7 +42,7 @@ export default function Journal({
 }) {
   const store = useMemo(
     () => new JournalStore(account.id, account.demo),
-    [account],
+    [account.id, account.demo],
   );
   const [, refresh] = useReducer((n) => n + 1, 0),
     [now, setNow] = useState(Date.now),
@@ -139,10 +140,10 @@ export default function Journal({
   );
   if (!s)
     return (
-      <main className="loading">
-        <Brand />
-        <p>{notice || "Opening your journal…"}</p>
-      </main>
+      <StartupScreen
+        message="Opening the journal on this device…"
+        error={notice}
+      />
     );
   const page = s.local.page,
     status = account.demo

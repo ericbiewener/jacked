@@ -3,10 +3,18 @@ import type { Database } from "./database.types";
 
 const url = import.meta.env.VITE_SUPABASE_URL,
   key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+// Use the same project-scoped key as existing installations.
+export const sessionStorageKey = url
+  ? `sb-${new URL(url).hostname.split(".")[0]}-auth-token`
+  : undefined;
 export const backend =
   url && key
     ? createClient<Database>(url, key, {
-        auth: { flowType: "pkce", persistSession: true },
+        auth: {
+          flowType: "pkce",
+          persistSession: true,
+          storageKey: sessionStorageKey,
+        },
       })
     : null;
 
