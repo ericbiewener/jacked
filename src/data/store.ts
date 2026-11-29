@@ -1,5 +1,5 @@
-import { type DBSchema, openDB } from "idb";
 import { backend } from "./backend";
+import { accessCache } from "./cache";
 import type { Json } from "./database.types";
 import { seedDemo } from "./demo";
 import { type Conflict, diff, includesConflict, merge } from "./merge";
@@ -36,24 +36,31 @@ export function deleteWorkout(s: Snapshot, id: string) {
   }
   removeWorkoutRecords(s.data, records);
 }
-interface Cache extends DBSchema {
-  journals: { key: string; value: Snapshot };
-  images: { key: string; value: Blob };
-}
-const storage = () =>
-  openDB<Cache>("jacked-training-v1", 1, {
-    upgrade(db) {
-      db.createObjectStore("journals");
-      db.createObjectStore("images");
-    },
+const readJournal = (owner: string) =>
+  accessCache("journals", "readonly", (tx) => tx.store.get(owner));
+function writeJournal(
+  owner: string,
+  change: (current: Snapshot | undefined) => Snapshot,
+) {
+  return accessCache("journals", "readwrite", async (tx) => {
+    const next = change(await tx.store.get(owner));
+    const write = tx.store.put(next, owner);
+    tx.commit?.();
+    await write;
+    return next;
   });
-let database: ReturnType<typeof storage> | undefined;
-const db = () => (database ??= storage());
-export const saveImage = async (path: string, blob: Blob) =>
-  (await db()).put("images", blob, path);
+}
+const readImage = (path: string) =>
+  accessCache("images", "readonly", (tx) => tx.store.get(path));
+export const saveImage = (path: string, blob: Blob) =>
+  accessCache("images", "readwrite", (tx) => {
+    const write = tx.store.put(blob, path);
+    tx.commit?.();
+    return write;
+  });
 export async function imageBlob(owner: string, path: string) {
   if (!path.startsWith(`${owner}/`)) return;
-  const local = await (await db()).get("images", path);
+  const local = await readImage(path);
   if (local || !backend) return local;
   const { data, error } = await backend.storage
     .from("exercise-images")
@@ -108,21 +115,6 @@ export class JournalStore {
     localStorage.removeItem(key);
   }
   async open() {
-    const database = await db();
-    const tx = database.transaction("journals", "readwrite");
-    let s = await tx.store.get(this.owner);
-    if (!s) {
-      s = {
-        owner: this.owner,
-        base: emptyJournal(),
-        data: emptyJournal(),
-        local: emptyDevice(),
-        revision: 0,
-        conflicts: [],
-      };
-      if (this.demo) seedDemo(s);
-      await tx.store.put(s, this.owner);
-    }
     const receipts = Object.keys(localStorage)
       .filter((k) => k.startsWith(this.receiptPrefix))
       .map((k) => ({
@@ -137,19 +129,34 @@ export class JournalStore {
           (a.event?.record.completed_at ?? 0) -
           (b.event?.record.completed_at ?? 0),
       );
-    if (receipts.length) {
-      for (const r of receipts) if (r.event) applyCompletion(s, r.event);
-      await tx.store.put(s, this.owner);
-    }
-    await tx.done;
+    const cached = receipts.length ? undefined : await readJournal(this.owner);
+    const s =
+      cached ??
+      (await writeJournal(this.owner, (current) => {
+        const journal = current ?? {
+          owner: this.owner,
+          base: emptyJournal(),
+          data: emptyJournal(),
+          local: emptyDevice(),
+          revision: 0,
+          conflicts: [],
+        };
+        if (!current && this.demo) seedDemo(journal);
+        for (const r of receipts)
+          if (r.event) applyCompletion(journal, r.event);
+        return journal;
+      }));
     for (const r of receipts) localStorage.removeItem(r.key);
     if (this.closed) return;
     this.snapshot = s;
     if ("BroadcastChannel" in window) {
       this.channel = new BroadcastChannel(`jacked-${this.owner}`);
       this.channel.onmessage = async () => {
-        this.snapshot =
-          (await database.get("journals", this.owner)) ?? this.snapshot;
+        try {
+          this.snapshot = (await readJournal(this.owner)) ?? this.snapshot;
+        } catch (err) {
+          this.message = (err as Error).message;
+        }
         this.notify();
       };
     }
@@ -163,21 +170,13 @@ export class JournalStore {
   }
   async update(action: (s: Snapshot) => void, sync = true) {
     if (this.closed) return;
-    const database = await db(),
-      tx = database.transaction("journals", "readwrite");
-    const s = await tx.store.get(this.owner);
-    if (!s) throw Error("The local journal is unavailable.");
-    try {
-      action(s);
-      if (s.local.active && !s.data.workouts[s.local.active])
-        finishWorkout(s, Date.now());
-    } catch (e) {
-      tx.abort();
-      await tx.done.catch(() => {});
-      throw e;
-    }
-    await tx.store.put(s, this.owner);
-    await tx.done;
+    const s = await writeJournal(this.owner, (current) => {
+      if (!current) throw Error("The local journal is unavailable.");
+      action(current);
+      if (current.local.active && !current.data.workouts[current.local.active])
+        finishWorkout(current, Date.now());
+      return current;
+    });
     if (this.closed) return;
     this.snapshot = s;
     this.channel?.postMessage("update");
@@ -236,7 +235,7 @@ export class JournalStore {
         for (const ex of changes.exercises?.put ?? []) {
           const path = String(ex.image_path ?? "");
           if (!path || s.base.exercises[ex.id]?.image_path === path) continue;
-          const blob = await (await db()).get("images", path);
+          const blob = await readImage(path);
           if (blob) {
             const { error } = await backend.storage
               .from("exercise-images")

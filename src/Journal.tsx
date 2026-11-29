@@ -86,8 +86,8 @@ export default function Journal({
     },
     [run],
   );
-  useEffect(() => {
-    const unsub = store.listen(refresh);
+  const open = useCallback(() => {
+    error("");
     void store
       .open()
       .then(() => {
@@ -97,6 +97,10 @@ export default function Journal({
         }
       })
       .catch((e) => error(e.message));
+  }, [store, nav]);
+  useEffect(() => {
+    const unsub = store.listen(refresh);
+    open();
     const retry = () => {
         refresh();
         store.schedule();
@@ -131,7 +135,7 @@ export default function Journal({
       window.removeEventListener("keydown", unlockAudio);
       navigator.serviceWorker?.removeEventListener("message", openWorkout);
     };
-  }, [store, nav]);
+  }, [store, nav, open]);
   const s = store.snapshot;
   useDevice(s, store, now, perm);
   const pending = useMemo(
@@ -143,6 +147,7 @@ export default function Journal({
       <StartupScreen
         message="Opening the journal on this device…"
         error={notice}
+        onRetry={open}
       />
     );
   const page = s.local.page,
