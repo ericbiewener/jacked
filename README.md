@@ -2,7 +2,7 @@
 
 Jacked is a mobile-first strength training journal built with React, Radix Primitives, Supabase and Cloudflare Workers static assets. The installed app can record a workout offline after its first online visit. The sign-in screen also offers a disposable local demo with sample routines and history.
 
-**Production** is hosted at [jacked.ebiewener.workers.dev](https://jacked.ebiewener.workers.dev).
+**Production** is hosted at [jacked.ebiewener.workers.dev](https://jacked.ebiewener.workers.dev). Each push to `main` triggers Cloudflare Workers Builds to run `pnpm check && pnpm build`. After those checks pass, Cloudflare publishes `dist/` with `pnpm exec cf deploy ./dist`.
 
 ## Development
 
@@ -29,6 +29,8 @@ pnpm exec supabase db push --remote
 ```
 
 In Google Auth Platform, create a Web application OAuth client. Set the authorized JavaScript origin to `https://jacked.ebiewener.workers.dev` and the authorized redirect URI to `https://dxrhdbgltwzdpzfugkxw.supabase.co/auth/v1/callback`. Enable Google in Supabase Auth and store the client ID and secret there. The Supabase Site URL is the Cloudflare origin. A Google consent screen in testing requires the signing-in account to be a test user. [Supabase Google sign-in guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+
+For a manual deployment from a local checkout, run
 
 ```sh
 pnpm check
