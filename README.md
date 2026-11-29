@@ -2,7 +2,7 @@
 
 Jacked is a mobile-first strength training journal built with React, Radix Primitives, Supabase and Cloudflare Workers static assets. The installed app can record a workout offline after its first online visit. The sign-in screen also offers a disposable local demo with sample routines and history.
 
-**Production** is hosted at [jacked.ebiewener.workers.dev](https://jacked.ebiewener.workers.dev). Each push to `main` triggers Cloudflare Workers Builds to run `pnpm check && pnpm build`. After those checks pass, Cloudflare publishes `dist/` with `pnpm exec cf deploy ./dist`.
+**Production** is hosted at [jacked.ebiewener.workers.dev](https://jacked.ebiewener.workers.dev). On each push to `main`, the [deployment workflow](.github/workflows/deploy.yml) runs `pnpm check`, builds the app, and publishes `dist/` with the Cloudflare CLI. GitHub Actions stores the account ID in the repository variable `CLOUDFLARE_ACCOUNT_ID` and the deployment credential in the secret `CLOUDFLARE_API_TOKEN`.
 
 ## Development
 
