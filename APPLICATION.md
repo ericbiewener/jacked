@@ -22,7 +22,7 @@ The app is centered on reusable exercises and routines, with minimal interaction
 | Concept | Description | Persistence |
 | --- | --- | --- |
 | Exercise | Reusable definition of a particular movement, such as bench press or plank. | Supabase |
-| Routine | Named, ordered collection of exercises with optional default set counts. | Supabase |
+| Routine | Named, ordered collection of exercises. | Supabase |
 | Workout | A recorded gym session containing an ordered list of exercise occurrences. It can originate from a routine or start empty. | Supabase, with local offline queue when necessary |
 | Exercise occurrence | One entry in a workout, with its own ID, position, reference to a library exercise, and set rows. The same exercise can appear at multiple positions. | Supabase, with local offline queue when necessary |
 | Current workout screen | Displays the workout's occurrences and holds draft set inputs and interaction state. | Restored locally on reload. Previous workouts can be resumed to add exercises or sets. |
@@ -53,6 +53,7 @@ Users can create and manage their own exercises. Each exercise contains:
 | Field | Requirements |
 | --- | --- |
 | Name | Required, human-readable exercise name. |
+| Subtitle | Optional text shown beneath the exercise name during a workout. |
 | Image | Optional representative image of the exercise. |
 | Demo video URL | Optional link to a demonstration video. |
 | Tracking type | Either repetitions or timed. Defaults to repetitions. |
@@ -98,12 +99,12 @@ A routine is a reusable template for populating the workout screen. For example,
 - View the list of routines.
 - Add exercises from the existing exercise library, including the same exercise more than once.
 - Remove exercises from the routine.
-- Reorder exercises within the routine.
-- Specify an optional default number of sets for each entry in the routine, including repeated exercises.
+- Put the move up, move down, and remove controls on the same row as the exercise name.
 - Rename and edit routines.
-- Duplicate an existing routine, including its exercise order and configured default set counts.
+- Duplicate an existing routine, including its exercise order.
 - Delete routines without deleting exercises or recorded exercise history.
 - Select a routine to start a workout.
+- When finishing a workout started from a routine, offer to update that routine with the workout's list of exercises in order. When finishing a workout started empty, offer to save it as a new named routine. Either choice is optional.
 
 Starting a routine creates a new workout with one occurrence per unarchived entry, in template order. Each occurrence gets a new ID. The routine editor flags archived entries. Starting the routine skips those entries and preserves the template, even when every entry is archived. Editing a template is a separate, explicit operation.
 
@@ -133,7 +134,7 @@ The app can be closed at any point without losing the exercise order or sets alr
 
 Display each visible exercise occurrence separately in workout order with the following details and controls.
 
-- Exercise name and image thumbnail, if available.
+- Exercise name, optional subtitle, and image thumbnail if available.
 - Access to exercise notes, history, and demo video.
 - A list or table of set rows.
 - Controls to add and remove sets.
@@ -146,9 +147,8 @@ The workout screen must support fast one-handed use on a phone: large tap target
 
 ### 6.3 Initial set count
 
-- Use the explicit default set count from the corresponding routine entry when one is configured.
-- Otherwise, create rows from 1 through the highest recorded set number in the performance selected in section 6.4. If only sets 1 and 3 were completed, show three rows and leave row 2 blank.
-- The fallback when neither a configured count nor matching history exists is one blank row.
+- Create rows from 1 through the highest recorded set number in the performance selected in section 6.4. If only sets 1 and 3 were completed, show three rows and leave row 2 blank.
+- Start with one blank row when the exercise has no matching history.
 - A user can add or remove rows on the current workout at any time, without altering the routine template.
 
 ### 6.4 Prior performance values (critical)
@@ -233,8 +233,7 @@ Allow adding an exercise to the current workout from an easily accessible Quick 
 - The recency ordering survives reloads and future workouts; persist per-user quick-add timestamps.
 - Each selection appends a new occurrence to the workout and updates the exercise's quick-add recency, even if the exercise is already in the workout.
 - Initialize the added exercise using the same global exercise history behavior as a routine exercise.
-- An exercise added this way does not become part of the underlying routine.
-- Reordering or removing workout entries leaves the routine template intact.
+- Adding, reordering, or removing workout exercises affects only the workout until the user chooses to update the routine at finish.
 
 ## 7. Rest timer
 
@@ -355,7 +354,7 @@ The exact navigation and visual design are open to implementation, but the follo
 | --- | --- |
 | Sign in | Google authentication. |
 | Routines | List, create, edit, duplicate, delete, select routine, start empty workout. |
-| Routine editor | Select and reorder exercises; configure default sets. |
+| Routine editor | Select, reorder, and remove exercises. |
 | Workout | Ordered exercise entries, set inputs and completion, reordering, Quick Add, timer. |
 | Saved workouts | Find and resume a previous workout, including a workout with zero sets. |
 | Exercise library | Browse/search exercises and open exercise creation or editing. |
@@ -371,9 +370,9 @@ This is a logical model, not a required SQL schema. Choose appropriate data type
 
 | Entity/table | Illustrative fields |
 | --- | --- |
-| exercises | id, user_id, name, image reference, demo_url, tracking_type, notes, rest_seconds_override, last_quick_added_at, archived_at |
+| exercises | id, user_id, name, subtitle, image reference, demo_url, tracking_type, notes, rest_seconds_override, last_quick_added_at, archived_at |
 | routines | id, user_id, name |
-| routine_exercises | id, routine_id, exercise_id, position, default_set_count |
+| routine_exercises | id, routine_id, exercise_id, position |
 | workouts | id, user_id, started_at (original start), ended_at (latest close, nullable while active), duration_seconds (cumulative active time), originating_routine_id (nullable) |
 | workout_intervals | id, workout_id, started_at, ended_at (nullable until this interval is closed) |
 | workout_exercises | id (occurrence ID), workout_id, exercise_id, position |
@@ -405,7 +404,7 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 7. **Timed exercise:** Record a 25 lb plank for 45 seconds. The row uses duration, not reps. Next time, the historical weight and duration are available for one-tap completion.
 8. **No history:** Creating a new exercise results in blank input fields. An incomplete or invalid row cannot be accidentally recorded. Zero weight is accepted for bodyweight exercise.
 9. **No workout submission:** Complete a set and immediately clear the workout. The workout screen is empty but the workout and set remain persisted, and the set remains in exercise history.
-10. **Temporary changes:** Start a routine, reorder or remove its exercises, add another exercise via Quick Add, and change set counts. The saved routine is unchanged.
+10. **Optional routine updates:** Change the exercise order in a workout. Finish without saving the routine and verify the next workout uses the original template. Repeat and choose to update the routine, then verify the next workout uses the new exercise order.
 11. **Quick-add ordering:** Recently quick-added exercises move to the top of the full searchable library. Never-added exercises remain selectable.
 12. **Set undo and editing:** Undo a completed row and verify its record is reversed. Complete it again and verify there is exactly one record. Correct a completed row and verify the existing record is updated.
 13. **Timer controls.** Complete a set with an exercise-specific rest override. Adjust the remaining time, then complete a second set before expiry. Verify the second set starts its full rest period. Skip that rest and verify neither canceled deadline sounds an alert.
@@ -420,7 +419,7 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 22. **Workout duration.** Start a workout on Monday, background and reload the app, and clear the workout at 40 minutes. On Tuesday, open history and correct a set. Verify the duration still reads 40 minutes. Resume from Saved workouts, clear after five more minutes, and verify the same workout shows 45 minutes after sync and reload.
 23. **Repeated exercise entries.** Start a workout with bench press and row, then quick-add bench press again. Record 100 lb × 10 as set 1 of the first bench press and 80 lb × 6 as set 1 of the second. Move the second bench press to the top, clear the workout, and resume it. Verify the order is bench press (80 lb × 6), bench press (100 lb × 10), row. Both bench press entries retain their own set 1, and row retains its place with no completed sets.
 24. **Hidden and archived exercises.** Hide an occurrence with a recorded set and reload. It stays hidden. Clear and resume the workout to see it again with its original set. Archive the library exercise. Verify the routine editor flags it, starting the routine skips it, Quick Add omits it, and the saved workout still displays it.
-25. **Partial and offline history.** Complete only sets 1 and 3 of an exercise offline. Start a later workout with the same exercise while still offline. With no configured count, verify rows 1 and 3 show their respective suggestions and row 2 is blank. With a configured count of two, verify only rows 1 and 2 appear. After switching the exercise from repetitions to timed, verify suggestions come from earlier timed sets if available and are blank otherwise.
+25. **Partial and offline history.** Complete only sets 1 and 3 of an exercise offline. Start a later workout with the same exercise while still offline. Verify rows 1 and 3 show their respective suggestions and row 2 is blank. After switching the exercise from repetitions to timed, verify suggestions come from earlier timed sets if available and are blank otherwise.
 26. **Multiple devices.** Record a set on one device and sync. On a second device, open the saved workout and verify the recorded set is available while draft inputs and the first device's rest countdown stay local. Edit the weight on one device and reps on the other while offline. Reconnect and verify both edits survive. Repeat with different edits to weight and verify the user can resolve the conflict.
 27. **Workout with zero sets.** Start a routine, clear it before logging any sets, and find it in Saved workouts. Resume it and verify the original workout ID, exercise occurrences, and order.
 
@@ -429,12 +428,12 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 The following are deliberate simplifying constraints:
 
 - Workouts persist their ordered exercise occurrences and the sets recorded for each. No required workout submission, finished status, or dependency on a routine for logging sets.
-- No permanent changes to routine definitions from the current workout screen.
+- Saving the workout's list of exercises in order to a routine requires an explicit choice when finishing.
 - No separate curated Quick Add library.
 - No artificial limits on personal routines or exercises.
 - No need for social features, coaching, shared routines, automated training plans, or complex workout analytics.
 
-The routine entry's set-count precedence, completion on committed input, and replacement of an active rest countdown are required behaviors. The initial defaults are one blank set when no count or history applies and 90 seconds of rest. Keep set recording fast and usable with one hand.
+History-based set counts, completion on committed input, and replacement of an active rest countdown are required behaviors. The initial defaults are one blank set for an exercise with no matching history and 90 seconds of rest. Keep set recording fast and usable with one hand.
 
 ## 15. Implementation details
 

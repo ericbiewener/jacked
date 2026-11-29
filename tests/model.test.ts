@@ -1,0 +1,361 @@
+import { describe, expect, it } from "vitest";
+import { diff, merge, resolve } from "../src/data/merge";
+import {
+  append,
+  complete,
+  displayWeight,
+  elapsed,
+  emptyDevice,
+  emptyJournal,
+  entries,
+  finishWorkout,
+  ids,
+  kilograms,
+  move,
+  newExercise,
+  occurrences,
+  removeWorkoutRecords,
+  resume,
+  type SessionData,
+  sets,
+  start,
+  undo,
+  workoutRecords,
+} from "../src/data/model";
+import { saveWorkoutRoutine } from "../src/data/workout-routine";
+
+function fixture() {
+  const s: SessionData = {
+      data: emptyJournal(),
+      local: emptyDevice(),
+      owner: ids(),
+    },
+    exercise = newExercise("Bench press");
+  s.data.exercises[exercise.id] = exercise;
+  return { s, exercise };
+}
+describe("workout journal", () => {
+  it("snapshots the latest matching occurrence by completion time, keeps holes, and uses per-field defaults", () => {
+    const { s, exercise: e } = fixture(),
+      w = start(s, null, 10);
+    const a = append(s, e, false, 11),
+      b = append(s, e, true, 12);
+    function log(
+      o: string,
+      n: number,
+      weight: string,
+      amount: string,
+      time: number,
+    ) {
+      s.local.sections[o].rows[n] = { weight, amount, unit: "lb" };
+      complete(s, o, n, false, time);
+    }
+    log(a, 1, "300", "20", 30);
+    log(b, 1, "100", "10", 25);
+    log(b, 3, "80", "6", 40);
+    move(occurrences(s.data, w), b, -1);
+    expect(occurrences(s.data, w).map((o) => o.id)).toEqual([b, a]);
+    finishWorkout(s, 50);
+    resume(s, w, 60);
+    expect(occurrences(s.data, w)).toHaveLength(2);
+    start(s, null, 100);
+    const c = append(s, e, true, 101);
+    expect(Object.keys(s.local.sections[c].rows)).toEqual(["1", "2", "3"]);
+    complete(s, c, 1, false, 110);
+    expect(sets(s.data, c)).toHaveLength(0);
+    complete(s, c, 1, true, 112);
+    expect(sets(s.data, c)[0].weight_kg).toBe(kilograms(100, "lb"));
+    expect(s.local.sections[c].rows[2].previous).toBeUndefined();
+    s.local.sections[c].rows[3].weight = "85";
+    complete(s, c, 3, true, 120);
+    const saved = sets(s.data, c)[1];
+    expect([displayWeight(saved.weight_kg, "lb"), saved.amount]).toEqual([
+      "85",
+      6,
+    ]);
+    const deadline = s.local.timer?.end;
+    complete(s, c, 3, true, 150);
+    expect(s.local.timer?.end).toBe(deadline);
+    undo(s, sets(s.data, c)[0].id);
+    expect(s.local.timer?.end).toBe(deadline);
+    undo(s, saved.id);
+    expect(s.local.timer).toBeNull();
+    complete(s, c, 3, true, 170);
+    expect(sets(s.data, c)[0].id).toBe(saved.id);
+  });
+  it("rejects invalid explicit inputs, accepts bodyweight timed sets, preserves historical tracking", () => {
+    const { s, exercise: e } = fixture();
+    e.tracking = "timed";
+    e.rest_seconds = 15;
+    start(s, null, 5);
+    const a = append(s, e, false, 7),
+      row = s.local.sections[a].rows[1];
+    row.weight = "0";
+    row.amount = "1.5";
+    expect(() => complete(s, a, 1, true, 10)).toThrow();
+    row.amount = "45";
+    complete(s, a, 1, false, 11);
+    expect(sets(s.data, a)[0]).toMatchObject({
+      tracking: "timed",
+      weight_kg: 0,
+      amount: 45,
+    });
+    expect(s.local.timer?.end).toBe(15011);
+    e.tracking = "reps";
+    start(s, null, 100);
+    const b = append(s, e, true, 120);
+    expect(s.local.sections[b].rows[1].previous).toBeUndefined();
+  });
+  it("skips archived entries, retains repeated exercises and zero-set workouts", () => {
+    const { s, exercise: e } = fixture(),
+      r = ids();
+    s.data.routines[r] = { id: r, name: "Chest" };
+    for (const n of [1, 2]) {
+      const id = ids();
+      s.data.routine_entries[id] = {
+        id,
+        routine_id: r,
+        exercise_id: e.id,
+        default_sets: n,
+        rank: n,
+      };
+    }
+    const w = start(s, r, 10);
+    expect(
+      occurrences(s.data, w).map((o) =>
+        Object.keys(s.local.sections[o.id].rows),
+      ),
+    ).toEqual([["1"], ["1"]]);
+    finishWorkout(s, 12);
+    e.archived = true;
+    const w2 = start(s, r, 14);
+    expect(occurrences(s.data, w2)).toHaveLength(0);
+    resume(s, w, 20);
+    expect(occurrences(s.data, w)).toHaveLength(2);
+  });
+  it("sums the union of active intervals across days", () => {
+    const { s } = fixture(),
+      w = start(s, null, 1000);
+    const i = ids();
+    s.data.intervals[i] = {
+      id: i,
+      workout_id: w,
+      started_at: 2000,
+      ended_at: 9000,
+    };
+    finishWorkout(s, 2401000);
+    resume(s, w, 86400000);
+    finishWorkout(s, 86700000);
+    expect(elapsed(s.data, w)).toBe(2700);
+    expect(s.data.workouts[w].started_at).toBe(1000);
+  });
+  it("updates the original template with reordered, removed and added occurrences", () => {
+    const { s, exercise } = fixture();
+    const archived = newExercise("Archived press");
+    archived.archived = true;
+    s.data.exercises[archived.id] = archived;
+    const routineId = ids();
+    s.data.routines[routineId] = { id: routineId, name: "Upper" };
+    const template = [null, 2, 3, 4].map((count, i) => {
+      const id = ids();
+      s.data.routine_entries[id] = {
+        id,
+        routine_id: routineId,
+        exercise_id: i === 1 ? archived.id : exercise.id,
+        rank: i + 1,
+        default_sets: count,
+      };
+      return id;
+    });
+    const workoutId = start(s, routineId, 10);
+    const [, second, third] = occurrences(s.data, workoutId);
+    move(occurrences(s.data, workoutId), second.id, -1);
+    delete s.data.occurrences[third.id];
+    append(s, exercise, true, 11);
+    const choice = { kind: "update", routineId } as const;
+    saveWorkoutRoutine(s, workoutId, choice);
+    const updated = entries(s.data, routineId);
+    expect(updated.map((e) => e.id).slice(0, 3)).toEqual([
+      template[2],
+      template[1],
+      template[0],
+    ]);
+    expect(updated.map((e) => e.default_sets)).toEqual([null, 2, null, null]);
+    expect(s.data.routine_entries[template[3]]).toBeUndefined();
+    saveWorkoutRoutine(s, workoutId, choice);
+    expect(entries(s.data, routineId)).toEqual(updated);
+  });
+  it("uses recorded history when starting an older routine and preserves its entry ID on update", () => {
+    const { s, exercise } = fixture();
+    const routineId = ids(),
+      id = ids();
+    s.data.routines[routineId] = { id: routineId, name: "Legacy" };
+    s.data.routine_entries[id] = {
+      id,
+      routine_id: routineId,
+      exercise_id: exercise.id,
+      rank: 7,
+      default_sets: 1,
+    };
+    const workoutId = start(s, null, 1);
+    s.data.workouts[workoutId].routine_id = routineId;
+    const occ = append(s, exercise, false, 2);
+    s.data.occurrences[occ].default_sets = 1;
+    s.local.sections[occ].rows[3] = { weight: "25", amount: "8", unit: "lb" };
+    complete(s, occ, 3, true, 3);
+    finishWorkout(s, 4);
+    const next = start(s, routineId, 5);
+    const [nextExercise] = occurrences(s.data, next);
+    expect(Object.keys(s.local.sections[nextExercise.id].rows)).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+    expect(s.local.sections[nextExercise.id].rows[3].previous?.amount).toBe(8);
+    resume(s, workoutId, 6);
+    saveWorkoutRoutine(s, workoutId, { kind: "update", routineId });
+    expect(entries(s.data, routineId)).toEqual([
+      {
+        id,
+        routine_id: routineId,
+        exercise_id: exercise.id,
+        rank: 7,
+        default_sets: null,
+      },
+    ]);
+    expect(sets(s.data, occ)[0]).toMatchObject({ set_number: 3, amount: 8 });
+  });
+});
+describe("three-way sync", () => {
+  const s = fixture(),
+    w = start(s.s, null, 10),
+    o = append(s.s, s.exercise, false, 11);
+  Object.assign(s.s.local.sections[o].rows[1], { weight: "25", amount: "12" });
+  complete(s.s, o, 1, true, 12);
+  const base = s.s.data,
+    id = sets(base, o)[0].id;
+  it("merges independent fields, and preserves both versions of a conflict", () => {
+    const local = structuredClone(base),
+      remote = structuredClone(base);
+    local.completed_sets[id].weight_kg = 20;
+    remote.completed_sets[id].amount = 9;
+    const merged = merge(base, local, remote);
+    expect(merged.conflicts).toHaveLength(0);
+    expect(merged.data.completed_sets[id]).toMatchObject({
+      amount: 9,
+      weight_kg: 20,
+      completed_at: 12,
+    });
+    remote.completed_sets[id].weight_kg = 30;
+    const both = merge(base, local, remote);
+    expect(both.conflicts[0]).toMatchObject({
+      field: "weight_kg",
+      mine: 20,
+      theirs: 30,
+    });
+    resolve(both.data, both.conflicts[0], "theirs");
+    expect(diff(remote, both.data).count).toBe(0);
+  });
+  it("retains an edit concurrent with deletion, and handles retries idempotently", () => {
+    const local = structuredClone(base),
+      remote = structuredClone(base);
+    delete local.completed_sets[id];
+    remote.completed_sets[id].amount = 8;
+    const both = merge(base, local, remote);
+    expect(both.conflicts[0].mine).toBeNull();
+    resolve(both.data, both.conflicts[0], "theirs");
+    expect(both.data.completed_sets[id].amount).toBe(8);
+    expect(diff(local, merge(base, local, local).data).count).toBe(0);
+    expect(base.workouts[w]).toBeDefined();
+  });
+  it("merges an offline subtitle edit from a journal cached before subtitles existed", () => {
+    const { s, exercise } = fixture();
+    const server = structuredClone(s.data);
+    server.exercises[exercise.id].notes = "New note";
+    Reflect.deleteProperty(exercise, "subtitle");
+    const cached = structuredClone(s.data);
+    exercise.subtitle = "Neutral grip";
+    const updated = merge(cached, s.data, server);
+    expect(updated.conflicts).toEqual([]);
+    expect(updated.data.exercises[exercise.id]).toMatchObject({
+      subtitle: "Neutral grip",
+      notes: "New note",
+    });
+  });
+});
+it("keeps a concurrently logged set when another device removes the empty occurrence", () => {
+  const { s, exercise } = fixture();
+  start(s, null, 10);
+  const id = append(s, exercise, false, 11),
+    base = structuredClone(s.data);
+  const removed = structuredClone(base);
+  delete removed.occurrences[id];
+  Object.assign(s.local.sections[id].rows[1], { weight: "50", amount: "5" });
+  complete(s, id, 1, true, 12);
+  for (const [mine, theirs] of [
+    [s.data, removed],
+    [removed, s.data],
+  ]) {
+    const merged = merge(base, mine, theirs);
+    expect(merged.data.occurrences[id].exercise_id).toBe(exercise.id);
+    expect(sets(merged.data, id)).toHaveLength(1);
+  }
+});
+it("preserves workouts started offline when the routine is deleted on another device", () => {
+  const { s, exercise } = fixture();
+  const id = ids(),
+    entry = ids();
+  s.data.routines[id] = { id, name: "Pull" };
+  s.data.routine_entries[entry] = {
+    id: entry,
+    routine_id: id,
+    exercise_id: exercise.id,
+    rank: 1,
+    default_sets: null,
+  };
+  const base = structuredClone(s.data);
+  const remote = structuredClone(base);
+  delete remote.routines[id];
+  delete remote.routine_entries[entry];
+  const w = start(s, id, 50);
+  const m = merge(base, s.data, remote);
+  expect(m.data.workouts[w].routine_id).toBeNull();
+  expect(occurrences(m.data, w)).toHaveLength(1);
+  expect(m.data.routines[id]).toBeUndefined();
+});
+
+it("resolves a workout deletion racing an edited set and a new occurrence as one decision", () => {
+  const { s, exercise } = fixture();
+  const workout = start(s, null, 10),
+    original = append(s, exercise, false, 11);
+  Object.assign(s.local.sections[original].rows[1], {
+    weight: "50",
+    amount: "5",
+  });
+  complete(s, original, 1, true, 12);
+  const base = structuredClone(s.data),
+    deleted = structuredClone(base);
+  removeWorkoutRecords(deleted, workoutRecords(deleted, workout));
+  const added = append(s, exercise, true, 13);
+  Object.assign(s.local.sections[added].rows[1], { weight: "60", amount: "5" });
+  complete(s, added, 1, true, 14);
+  sets(s.data, original)[0].amount = 8;
+  for (const deleteSide of ["mine", "theirs"] as const) {
+    const local = deleteSide === "mine" ? deleted : s.data,
+      server = deleteSide === "mine" ? s.data : deleted;
+    const { data, conflicts } = merge(base, local, server);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ table: "workouts", id: workout });
+    const keep = structuredClone(data);
+    resolve(keep, conflicts[0], deleteSide === "mine" ? "theirs" : "mine");
+    expect(workoutRecords(keep, workout)).toEqual(
+      workoutRecords(s.data, workout),
+    );
+    resolve(data, conflicts[0], deleteSide);
+    expect(workoutRecords(data, workout)).toEqual(
+      workoutRecords(deleted, workout),
+    );
+    expect(Object.keys(data.occurrences)).toHaveLength(0);
+    expect(Object.keys(data.completed_sets)).toHaveLength(0);
+  }
+});

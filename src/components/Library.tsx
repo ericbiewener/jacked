@@ -1,0 +1,454 @@
+import { Archive, History, Pencil, Plus, Trash2, Video } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import {
+  displayWeight,
+  type Exercise,
+  kilograms,
+  newExercise,
+  occurrences,
+  prefs,
+  type SetRecord,
+  sets,
+  undo,
+  validWeight,
+  whole,
+} from "../data/model";
+import { saveImage } from "../data/store";
+import {
+  dateLabel,
+  Empty,
+  Modal,
+  SearchBox,
+  Thumbnail,
+  timeLabel,
+  useUI,
+} from "./shared";
+
+export function EditSet({
+  record,
+  onClose,
+}: {
+  record: SetRecord;
+  onClose: () => void;
+}) {
+  const { s, run } = useUI(),
+    unit = prefs(s).unit;
+  const original = displayWeight(record.weight_kg, unit);
+  const [weight, setWeight] = useState(original),
+    [amount, setAmount] = useState(String(record.amount)),
+    [error, setError] = useState("");
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!validWeight(weight) || !whole(amount)) {
+      setError("Enter a nonnegative weight and a positive whole number.");
+      return;
+    }
+    if (
+      await run((f) => {
+        const r = f.data.completed_sets[record.id];
+        if (!r) throw Error("This set has been removed.");
+        if (weight !== original) r.weight_kg = kilograms(Number(weight), unit);
+        if (amount !== String(record.amount)) r.amount = Number(amount);
+      })
+    )
+      onClose();
+  }
+  return (
+    <Modal title={`Correct set ${record.set_number}`} onClose={onClose}>
+      <form onSubmit={save}>
+        <label>
+          Weight ({unit})
+          <input
+            required
+            inputMode="decimal"
+            value={weight}
+            onChange={(e) => setWeight(e.target.value)}
+          />
+        </label>
+        <label>
+          {record.tracking === "timed" ? "Duration (seconds)" : "Reps"}
+          <input
+            required
+            inputMode="numeric"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" className="btn primary">
+          Save correction
+        </button>
+      </form>
+    </Modal>
+  );
+}
+export function ExerciseEditor({
+  exercise,
+  onClose,
+}: {
+  exercise?: Exercise;
+  onClose: () => void;
+}) {
+  const { s, run } = useUI();
+  const [initial] = useState<Exercise>(() =>
+    exercise
+      ? { ...exercise, subtitle: exercise.subtitle ?? null }
+      : newExercise(""),
+  );
+  const [e, set] = useState(initial);
+  const [rest, setRest] = useState(String(e.rest_seconds ?? "")),
+    [file, setFile] = useState<File | null>(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const edit = <K extends keyof Exercise>(k: K, v: Exercise[K]) =>
+    set({ ...e, [k]: v });
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (
+      !e.name.trim() ||
+      (rest !== "" && !whole(rest, 0)) ||
+      (e.demo_url && !/^https?:\/\//i.test(e.demo_url))
+    ) {
+      setError("Check the name, rest duration, and video URL.");
+      return;
+    }
+    if (
+      file &&
+      (!["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+        file.size > 5242880)
+    ) {
+      setError("Choose a JPG, PNG or WebP up to 5 MB.");
+      return;
+    }
+    setBusy(true);
+    try {
+      let path = e.image_path;
+      if (file) {
+        path = `${s.owner}/${crypto.randomUUID()}`;
+        await saveImage(path, file);
+      }
+      const edited = {
+        ...e,
+        name: e.name.trim(),
+        subtitle: e.subtitle?.trim() || null,
+        demo_url: e.demo_url.trim(),
+        rest_seconds: rest === "" ? null : Number(rest),
+        image_path: path,
+      };
+      if (
+        await run((f) => {
+          const current = f.data.exercises[e.id];
+          if (exercise && current) {
+            for (const key of Object.keys(edited) as (keyof Exercise)[]) {
+              if (edited[key] !== initial[key])
+                Object.assign(current, { [key]: edited[key] });
+            }
+          } else f.data.exercises[e.id] = edited;
+        })
+      )
+        onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={exercise ? "Edit exercise" : "New exercise"}
+      onClose={onClose}
+    >
+      <form onSubmit={save}>
+        <label>
+          Name
+          <input
+            required
+            value={e.name}
+            onChange={(v) => edit("name", v.target.value)}
+            placeholder="e.g. Bench press"
+          />
+        </label>
+        <label>
+          Subtitle
+          <input
+            value={e.subtitle ?? ""}
+            onChange={(v) => edit("subtitle", v.target.value)}
+            placeholder="e.g. Incline bench, neutral grip"
+          />
+        </label>
+        <fieldset className="tracking-field">
+          <legend>Tracking type</legend>
+          <div className="seg">
+            <button
+              type="button"
+              aria-pressed={e.tracking === "reps"}
+              onClick={() => edit("tracking", "reps")}
+            >
+              Repetitions
+            </button>
+            <button
+              type="button"
+              aria-pressed={e.tracking === "timed"}
+              onClick={() => edit("tracking", "timed")}
+            >
+              Timed (seconds)
+            </button>
+          </div>
+        </fieldset>
+        <label>
+          Notes
+          <textarea
+            value={e.notes}
+            onChange={(v) => edit("notes", v.target.value)}
+            placeholder="Setup, grip or form cues"
+          />
+        </label>
+        <label>
+          Rest override (seconds)
+          <input
+            inputMode="numeric"
+            value={rest}
+            onChange={(v) => setRest(v.target.value)}
+            placeholder={`Use default · ${prefs(s).rest_seconds}s`}
+          />
+        </label>
+        <label>
+          Demo video URL
+          <input
+            type="url"
+            value={e.demo_url}
+            onChange={(v) => edit("demo_url", v.target.value)}
+            placeholder="https://"
+          />
+        </label>
+        <label>
+          Exercise image
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(v) => setFile(v.target.files?.[0] ?? null)}
+          />
+        </label>
+        {e.image_path && (
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => edit("image_path", "")}
+          >
+            Remove current image
+          </button>
+        )}
+        {error && (
+          <p className="warning" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="btn primary" disabled={busy}>
+          Save exercise
+        </button>
+      </form>
+    </Modal>
+  );
+}
+export function Library() {
+  const { s, detail } = useUI();
+  const [q, setQ] = useState(""),
+    [arch, setArch] = useState(false),
+    [create, setCreate] = useState(false);
+  const list = Object.values(s.data.exercises)
+    .filter(
+      (e) =>
+        e.archived === arch && e.name.toLowerCase().includes(q.toLowerCase()),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <>
+      <div className="section-head">
+        <h2>Exercise library</h2>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setCreate(true)}
+        >
+          <Plus />
+          New exercise
+        </button>
+      </div>
+      <div className="filters">
+        <SearchBox value={q} onChange={setQ} placeholder="Search exercises" />
+        <div className="seg">
+          <button
+            type="button"
+            aria-pressed={!arch}
+            onClick={() => setArch(false)}
+          >
+            Active
+          </button>
+          <button
+            type="button"
+            aria-pressed={arch}
+            onClick={() => setArch(true)}
+          >
+            Archived
+          </button>
+        </div>
+      </div>
+      <div className="panel">
+        {list.map((e) => (
+          <button
+            type="button"
+            className="pick"
+            key={e.id}
+            onClick={() => detail(e.id)}
+          >
+            <Thumbnail exercise={e} />
+            <span>
+              <strong>{e.name}</strong>
+              <small>{e.tracking === "timed" ? "Timed" : "Repetitions"}</small>
+            </span>
+          </button>
+        ))}
+        {!list.length && (
+          <Empty>
+            {q
+              ? "No matches."
+              : arch
+                ? "No archived exercises."
+                : "Create an exercise to start building your library."}
+          </Empty>
+        )}
+      </div>
+      {create && <ExerciseEditor onClose={() => setCreate(false)} />}
+    </>
+  );
+}
+export function ExerciseDetail({
+  id,
+  onClose,
+}: {
+  id: string;
+  onClose: () => void;
+}) {
+  const { s, run, ask } = useUI(),
+    e = s.data.exercises[id],
+    unit = prefs(s).unit;
+  const [edit, setEdit] = useState(false),
+    [correct, setCorrect] = useState<SetRecord | null>(null);
+  if (!e) return null;
+  const history = Object.values(s.data.workouts)
+    .sort((a, b) => b.started_at - a.started_at)
+    .map((w) => ({
+      w,
+      occ: occurrences(s.data, w.id)
+        .map((o, i) => ({ o, pos: i + 1, rows: sets(s.data, o.id) }))
+        .filter((v) => v.o.exercise_id === id && v.rows.length),
+    }))
+    .filter((v) => v.occ.length);
+  return (
+    <Modal title={e.name} onClose={onClose}>
+      <div className="detail-summary">
+        <Thumbnail exercise={e} />
+        <span>
+          {e.archived ? "Archived · " : ""}
+          {e.tracking === "reps" ? "Repetitions" : "Timed"} ·{" "}
+          {e.rest_seconds ?? prefs(s).rest_seconds}s rest
+        </span>
+      </div>
+      {e.notes && <p className="notes">{e.notes}</p>}
+      {e.demo_url && (
+        <a
+          className="text-link inline"
+          href={e.demo_url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <Video />
+          Watch demo
+        </a>
+      )}
+      <div className="actions">
+        <button type="button" className="btn" onClick={() => setEdit(true)}>
+          <Pencil />
+          Edit exercise
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={async () => {
+            if (
+              e.archived ||
+              (await ask(
+                "Archive exercise?",
+                "Its history will stay available. New workouts will skip this exercise.",
+                "Archive",
+              ))
+            )
+              await run((f) => {
+                f.data.exercises[id].archived = !e.archived;
+              });
+          }}
+        >
+          <Archive />
+          {e.archived ? "Restore" : "Archive"}
+        </button>
+      </div>
+      <h3 className="subhead">
+        <History />
+        Performance history
+      </h3>
+      {!history.length && <Empty>No completed sets yet.</Empty>}
+      {history.map(({ w, occ }) => (
+        <section className="history" key={w.id}>
+          <h4>{w.name}</h4>
+          <small>
+            {dateLabel(w.started_at)} · {timeLabel(w.started_at)}
+          </small>
+          {occ.map(({ o, pos, rows }) => (
+            <div key={o.id}>
+              <div className="eyebrow">Exercise {pos}</div>
+              {rows.map((r) => (
+                <div className="record" key={r.id}>
+                  <span>
+                    Set {r.set_number}
+                    <small>{timeLabel(r.completed_at)}</small>
+                  </span>
+                  <strong>
+                    {displayWeight(r.weight_kg, unit)} {unit} × {r.amount}{" "}
+                    {r.tracking === "reps" ? "reps" : "s"}
+                  </strong>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={`Correct set ${r.set_number}`}
+                    onClick={() => setCorrect(r)}
+                  >
+                    <Pencil />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={`Delete set ${r.set_number}`}
+                    onClick={async () => {
+                      if (
+                        await ask(
+                          "Delete recorded set?",
+                          "This removes the set from workout history and future suggestions.",
+                          "Delete set",
+                        )
+                      )
+                        await run((f) => undo(f, r.id));
+                    }}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ))}
+        </section>
+      ))}
+      {edit && <ExerciseEditor exercise={e} onClose={() => setEdit(false)} />}{" "}
+      {correct && <EditSet record={correct} onClose={() => setCorrect(null)} />}
+    </Modal>
+  );
+}

@@ -1,0 +1,398 @@
+import { v5 } from "uuid";
+import type { Database } from "./database.types";
+
+type Tables = Database["public"]["Tables"];
+export type Entity<T extends keyof Tables> = Omit<Tables[T]["Row"], "user_id">;
+export type Exercise = Entity<"exercises">;
+export type Routine = Entity<"routines">;
+export type Entry = Entity<"routine_entries">;
+export type Workout = Entity<"workouts">;
+export type Occurrence = Entity<"occurrences">;
+export type SetRecord = Entity<"completed_sets">;
+export type Preferences = Entity<"settings">;
+export type Unit = Preferences["unit"];
+export const tables = [
+  "exercises",
+  "routines",
+  "workouts",
+  "routine_entries",
+  "occurrences",
+  "intervals",
+  "completed_sets",
+  "settings",
+] as const;
+export type Table = (typeof tables)[number];
+export type Journal = { [K in Table]: Record<string, Entity<K>> };
+export function emptyJournal(): Journal {
+  return {
+    exercises: {},
+    routines: {},
+    workouts: {},
+    routine_entries: {},
+    occurrences: {},
+    intervals: {},
+    completed_sets: {},
+    settings: {},
+  };
+}
+export type Page =
+  | "Workout"
+  | "Routines"
+  | "Exercises"
+  | "Saved workouts"
+  | "Settings";
+export interface Draft {
+  weight: string;
+  amount: string;
+  unit: Unit;
+  previous?: Pick<SetRecord, "weight_kg" | "amount">;
+}
+export interface Section {
+  rows: Record<number, Draft>;
+  history: Record<number, NonNullable<Draft["previous"]>>;
+  collapsed: boolean;
+  hidden: boolean;
+  tracking: Exercise["tracking"];
+}
+export interface Device {
+  page: Page;
+  active: string | null;
+  interval: string | null;
+  sections: Record<string, Section>;
+  timer: { set: string; end: number; alerted: boolean } | null;
+}
+export function emptyDevice(): Device {
+  return {
+    page: "Workout",
+    active: null,
+    interval: null,
+    sections: {},
+    timer: null,
+  };
+}
+export interface SessionData {
+  data: Journal;
+  local: Device;
+  owner: string;
+}
+export const ids = () => crypto.randomUUID();
+export const ordered = <T extends { rank: number; id: string }>(rows: T[]) =>
+  rows.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+export const entries = (d: Journal, id: string) =>
+  ordered(Object.values(d.routine_entries).filter((e) => e.routine_id === id));
+export const occurrences = (d: Journal, id: string) =>
+  ordered(Object.values(d.occurrences).filter((e) => e.workout_id === id));
+export const sets = (d: Journal, id: string) =>
+  Object.values(d.completed_sets)
+    .filter((s) => s.occurrence_id === id)
+    .sort((a, b) => a.set_number - b.set_number);
+export const setId = (occ: string, n: number) => v5(String(n), occ);
+export const workoutTables = [
+  "workouts",
+  "intervals",
+  "occurrences",
+  "completed_sets",
+] as const;
+export type WorkoutRecords = Pick<Journal, (typeof workoutTables)[number]>;
+export function workoutRecords(data: Journal, id: string): WorkoutRecords {
+  const records: WorkoutRecords = {
+    workouts: {},
+    intervals: {},
+    occurrences: {},
+    completed_sets: {},
+  };
+  if (data.workouts[id]) records.workouts[id] = data.workouts[id];
+  for (const interval of Object.values(data.intervals))
+    if (interval.workout_id === id) records.intervals[interval.id] = interval;
+  for (const occurrence of Object.values(data.occurrences))
+    if (occurrence.workout_id === id)
+      records.occurrences[occurrence.id] = occurrence;
+  for (const set of Object.values(data.completed_sets))
+    if (records.occurrences[set.occurrence_id])
+      records.completed_sets[set.id] = set;
+  return records;
+}
+export function removeWorkoutRecords(data: Journal, records: WorkoutRecords) {
+  for (const table of workoutTables)
+    for (const id of Object.keys(records[table])) delete data[table][id];
+}
+export const prefs = (s: SessionData): Preferences =>
+  s.data.settings[s.owner] ?? {
+    id: s.owner,
+    unit: "lb",
+    rest_seconds: 90,
+    keep_awake: true,
+  };
+export const kilograms = (n: number, u: Unit) =>
+  u === "kg" ? n : Number((n * 0.45359237).toPrecision(15));
+export const displayWeight = (kg: number, u: Unit) =>
+  Number((u === "kg" ? kg : kg / 0.45359237).toFixed(6)).toString();
+export const validWeight = (s: string) =>
+  /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s.trim()) && Number.isFinite(Number(s));
+export const whole = (s: string, min = 1) =>
+  /^\d+$/.test(s.trim()) &&
+  Number.isSafeInteger(Number(s)) &&
+  Number(s) >= min &&
+  Number(s) <= 2147483647;
+export function elapsed(d: Journal, id: string, now = Date.now()) {
+  const intervals = Object.values(d.intervals)
+    .filter((i) => i.workout_id === id)
+    .sort((a, b) => a.started_at - b.started_at);
+  let total = 0,
+    end = 0;
+  for (const i of intervals) {
+    const stop = i.ended_at ?? now;
+    total += Math.max(0, stop - Math.max(i.started_at, end));
+    end = Math.max(stop, end);
+  }
+  return Math.floor(total / 1000);
+}
+export function previous(d: Journal, e: Exercise, start: number): SetRecord[] {
+  const candidates = Object.values(d.occurrences)
+    .filter(
+      (o) =>
+        o.exercise_id === e.id && d.workouts[o.workout_id]?.started_at < start,
+    )
+    .map((o) => ({
+      o,
+      start: d.workouts[o.workout_id].started_at,
+      rows: sets(d, o.id).filter((s) => s.tracking === e.tracking),
+    }))
+    .filter((p) => p.rows.length)
+    .sort(
+      (a, b) =>
+        b.start - a.start ||
+        Math.max(...b.rows.map((s) => s.completed_at)) -
+          Math.max(...a.rows.map((s) => s.completed_at)) ||
+        b.o.id.localeCompare(a.o.id),
+    );
+  return candidates[0]?.rows ?? [];
+}
+export function section(
+  s: SessionData,
+  o: Occurrence,
+  collapsed = false,
+): Section {
+  const e = s.data.exercises[o.exercise_id];
+  const history = previous(s.data, e, s.data.workouts[o.workout_id].started_at);
+  const count = history.at(-1)?.set_number ?? 1;
+  const rows: Section["rows"] = {};
+  for (let n = 1; n <= count; n++) {
+    const prior = history.find((r) => r.set_number === n);
+    rows[n] = {
+      weight: "",
+      amount: "",
+      unit: prefs(s).unit,
+      ...(prior
+        ? { previous: { weight_kg: prior.weight_kg, amount: prior.amount } }
+        : {}),
+    };
+  }
+  return {
+    rows,
+    history: Object.fromEntries(
+      history.map((r) => [
+        r.set_number,
+        { weight_kg: r.weight_kg, amount: r.amount },
+      ]),
+    ),
+    hidden: false,
+    collapsed,
+    tracking: e.tracking,
+  };
+}
+export function finishWorkout(s: SessionData, now: number) {
+  const i = s.local.interval && s.data.intervals[s.local.interval];
+  if (i && i.ended_at === null) i.ended_at = Math.max(i.started_at, now);
+  Object.assign(s.local, {
+    active: null,
+    interval: null,
+    sections: {},
+    timer: null,
+  });
+}
+export function resume(s: SessionData, id: string, now: number) {
+  if (!s.data.workouts[id]) throw Error("This workout is unavailable.");
+  if (s.local.active !== id) {
+    finishWorkout(s, now);
+    const interval = ids();
+    s.data.intervals[interval] = {
+      id: interval,
+      workout_id: id,
+      started_at: now,
+      ended_at: null,
+    };
+    Object.assign(s.local, { active: id, interval, page: "Workout" });
+  }
+  for (const o of occurrences(s.data, id)) {
+    s.local.sections[o.id] ??= section(s, o);
+    s.local.sections[o.id].hidden = false;
+  }
+  s.local.page = "Workout";
+}
+export function append(
+  s: SessionData,
+  e: Exercise,
+  quick: boolean,
+  now: number,
+  id: string = ids(),
+) {
+  if (!s.local.active || e.archived)
+    throw Error("Choose an available exercise during a workout.");
+  const order = occurrences(s.data, s.local.active);
+  const o: Occurrence = {
+    id,
+    workout_id: s.local.active,
+    exercise_id: e.id,
+    rank: (order.at(-1)?.rank ?? 0) + 1,
+    default_sets: null,
+  };
+  s.data.occurrences[id] = o;
+  s.local.sections[id] = section(s, o, !quick && order.length > 0);
+  if (quick) s.data.exercises[e.id].quick_added_at = now;
+  return id;
+}
+export function start(s: SessionData, routine: string | null, now: number) {
+  const id = ids();
+  s.data.workouts[id] = {
+    id,
+    name: routine ? s.data.routines[routine].name : "Freestyle workout",
+    routine_id: routine,
+    started_at: now,
+  };
+  resume(s, id, now);
+  for (const entry of routine ? entries(s.data, routine) : []) {
+    const e = s.data.exercises[entry.exercise_id];
+    if (!e.archived) append(s, e, false, now, v5(entry.id, id));
+  }
+  return id;
+}
+export interface Completion {
+  record: SetRecord;
+  deadline: number;
+}
+export function prepareCompletion(
+  s: SessionData,
+  occ: string,
+  n: number,
+  manual: boolean,
+  now: number,
+  input?: Draft,
+): Completion | undefined {
+  const o = s.data.occurrences[occ],
+    view = s.local.sections[occ],
+    row = input ?? view?.rows[n],
+    id = setId(occ, n);
+  if (
+    !o ||
+    o.workout_id !== s.local.active ||
+    !row ||
+    s.data.completed_sets[id]
+  )
+    return;
+  if (!manual && (!row.weight.trim() || !row.amount.trim())) return;
+  const weight = row.weight.trim()
+    ? validWeight(row.weight)
+      ? kilograms(Number(row.weight), row.unit)
+      : null
+    : row.previous?.weight_kg;
+  const amount = row.amount.trim()
+    ? whole(row.amount)
+      ? Number(row.amount)
+      : null
+    : row.previous?.amount;
+  if (weight == null || amount == null) {
+    if (manual)
+      throw Error(
+        weight == null
+          ? "Enter a weight of zero or greater."
+          : "Enter a positive whole number for reps or seconds.",
+      );
+    return;
+  }
+  const record: SetRecord = {
+    id,
+    occurrence_id: occ,
+    set_number: n,
+    tracking: view.tracking,
+    weight_kg: weight,
+    amount,
+    completed_at: now,
+  };
+  const seconds =
+    s.data.exercises[o.exercise_id].rest_seconds ?? prefs(s).rest_seconds;
+  return { record, deadline: now + seconds * 1000 };
+}
+export function applyCompletion(s: SessionData, event: Completion) {
+  const { record, deadline } = event,
+    occurrence = s.data.occurrences[record.occurrence_id];
+  if (!occurrence || s.data.completed_sets[record.id]) return;
+  s.data.completed_sets[record.id] = record;
+  if (s.local.active === occurrence.workout_id)
+    s.local.timer = { set: record.id, end: deadline, alerted: false };
+}
+export function complete(
+  s: SessionData,
+  occ: string,
+  n: number,
+  manual: boolean,
+  now: number,
+) {
+  const event = prepareCompletion(s, occ, n, manual, now);
+  if (event) applyCompletion(s, event);
+}
+export function undo(s: SessionData, id: string) {
+  const rec = s.data.completed_sets[id];
+  if (!rec) return;
+  const view = s.local.sections[rec.occurrence_id];
+  if (view) {
+    const unit = prefs(s).unit;
+    view.rows[rec.set_number] = {
+      weight: displayWeight(rec.weight_kg, unit),
+      amount: view.tracking === rec.tracking ? String(rec.amount) : "",
+      unit,
+    };
+  }
+  delete s.data.completed_sets[id];
+  if (s.local.timer?.set === id) s.local.timer = null;
+}
+export function move<T extends { rank: number; id: string }>(
+  list: T[],
+  id: string,
+  by: number,
+) {
+  const from = list.findIndex((e) => e.id === id),
+    to = from + by;
+  if (from < 0 || to < 0 || to >= list.length) return;
+  list.splice(to, 0, list.splice(from, 1)[0]);
+  list.forEach((r, i) => {
+    r.rank = i + 1;
+  });
+}
+export function convertDrafts(s: SessionData, unit: Unit) {
+  for (const v of Object.values(s.local.sections))
+    for (const row of Object.values(v.rows)) {
+      if (row.unit !== unit && validWeight(row.weight))
+        row.weight = displayWeight(
+          kilograms(Number(row.weight), row.unit),
+          unit,
+        );
+      row.unit = unit;
+    }
+}
+export function changeUnit(s: SessionData, unit: Unit) {
+  convertDrafts(s, unit);
+  s.data.settings[s.owner] = { ...prefs(s), unit };
+}
+export const newExercise = (name: string): Exercise => ({
+  id: ids(),
+  name,
+  subtitle: null,
+  tracking: "reps",
+  notes: "",
+  demo_url: "",
+  image_path: "",
+  rest_seconds: null,
+  quick_added_at: null,
+  archived: false,
+});

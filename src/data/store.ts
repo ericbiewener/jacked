@@ -1,0 +1,284 @@
+import { type DBSchema, openDB } from "idb";
+import { backend } from "./backend";
+import type { Json } from "./database.types";
+import { seedDemo } from "./demo";
+import { type Conflict, diff, includesConflict, merge } from "./merge";
+import {
+  applyCompletion,
+  type Completion,
+  convertDrafts,
+  type Draft,
+  emptyDevice,
+  emptyJournal,
+  finishWorkout,
+  type Journal,
+  occurrences,
+  prefs,
+  prepareCompletion,
+  removeWorkoutRecords,
+  type SessionData,
+  section,
+  workoutRecords,
+} from "./model";
+
+export interface Snapshot extends SessionData {
+  base: Journal;
+  revision: number;
+  conflicts: Conflict[];
+}
+export function deleteWorkout(s: Snapshot, id: string) {
+  const records = workoutRecords(s.data, id);
+  if (s.conflicts.length) {
+    const base = workoutRecords(s.base, id);
+    s.conflicts = s.conflicts.filter(
+      (c) => !includesConflict(records, c) && !includesConflict(base, c),
+    );
+  }
+  removeWorkoutRecords(s.data, records);
+}
+interface Cache extends DBSchema {
+  journals: { key: string; value: Snapshot };
+  images: { key: string; value: Blob };
+}
+const storage = () =>
+  openDB<Cache>("jacked-training-v1", 1, {
+    upgrade(db) {
+      db.createObjectStore("journals");
+      db.createObjectStore("images");
+    },
+  });
+let database: ReturnType<typeof storage> | undefined;
+const db = () => (database ??= storage());
+export const saveImage = async (path: string, blob: Blob) =>
+  (await db()).put("images", blob, path);
+export async function imageBlob(owner: string, path: string) {
+  if (!path.startsWith(`${owner}/`)) return;
+  const local = await (await db()).get("images", path);
+  if (local || !backend) return local;
+  const { data, error } = await backend.storage
+    .from("exercise-images")
+    .download(path);
+  if (error) throw error;
+  await saveImage(path, data);
+  return data;
+}
+export class JournalStore {
+  snapshot: Snapshot | null = null;
+  message = "";
+  busy = false;
+  refreshed = false;
+  private listeners = new Set<() => void>();
+  private channel: BroadcastChannel | null = null;
+  private timer?: ReturnType<typeof setTimeout>;
+  private closed = false;
+  constructor(
+    readonly owner: string,
+    readonly demo: boolean,
+  ) {}
+  listen = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  notify = () => {
+    for (const fn of this.listeners) fn();
+  };
+  private get receiptPrefix() {
+    return `jacked.set.${this.owner}.`;
+  }
+  async recordSet(occ: string, n: number, manual: boolean, draft: Draft) {
+    if (!this.snapshot || this.closed) return;
+    const event = prepareCompletion(
+      this.snapshot,
+      occ,
+      n,
+      manual,
+      Date.now(),
+      draft,
+    );
+    if (!event) return;
+    // A tap can be followed immediately by page teardown, before IndexedDB commits.
+    const key = this.receiptPrefix + event.record.id;
+    const receipt = localStorage.getItem(key) ?? JSON.stringify(event);
+    localStorage.setItem(key, receipt);
+    await this.update((s) =>
+      applyCompletion(s, JSON.parse(receipt) as Completion),
+    );
+    localStorage.removeItem(key);
+  }
+  async open() {
+    const database = await db();
+    const tx = database.transaction("journals", "readwrite");
+    let s = await tx.store.get(this.owner);
+    if (!s) {
+      s = {
+        owner: this.owner,
+        base: emptyJournal(),
+        data: emptyJournal(),
+        local: emptyDevice(),
+        revision: 0,
+        conflicts: [],
+      };
+      if (this.demo) seedDemo(s);
+      await tx.store.put(s, this.owner);
+    }
+    const receipts = Object.keys(localStorage)
+      .filter((k) => k.startsWith(this.receiptPrefix))
+      .map((k) => ({
+        key: k,
+        event: JSON.parse(
+          localStorage.getItem(k) ?? "null",
+        ) as Completion | null,
+      }))
+      .filter((r) => r.event)
+      .sort(
+        (a, b) =>
+          (a.event?.record.completed_at ?? 0) -
+          (b.event?.record.completed_at ?? 0),
+      );
+    if (receipts.length) {
+      for (const r of receipts) if (r.event) applyCompletion(s, r.event);
+      await tx.store.put(s, this.owner);
+    }
+    await tx.done;
+    for (const r of receipts) localStorage.removeItem(r.key);
+    if (this.closed) return;
+    this.snapshot = s;
+    if ("BroadcastChannel" in window) {
+      this.channel = new BroadcastChannel(`jacked-${this.owner}`);
+      this.channel.onmessage = async () => {
+        this.snapshot =
+          (await database.get("journals", this.owner)) ?? this.snapshot;
+        this.notify();
+      };
+    }
+    this.notify();
+    this.schedule(0);
+  }
+  close() {
+    this.closed = true;
+    clearTimeout(this.timer);
+    this.channel?.close();
+  }
+  async update(action: (s: Snapshot) => void, sync = true) {
+    if (this.closed) return;
+    const database = await db(),
+      tx = database.transaction("journals", "readwrite");
+    const s = await tx.store.get(this.owner);
+    if (!s) throw Error("The local journal is unavailable.");
+    try {
+      action(s);
+      if (s.local.active && !s.data.workouts[s.local.active])
+        finishWorkout(s, Date.now());
+    } catch (e) {
+      tx.abort();
+      await tx.done.catch(() => {});
+      throw e;
+    }
+    await tx.store.put(s, this.owner);
+    await tx.done;
+    if (this.closed) return;
+    this.snapshot = s;
+    this.channel?.postMessage("update");
+    this.notify();
+    if (sync) this.schedule(180);
+  }
+  schedule(delay = 0) {
+    if (this.demo || !backend || this.closed) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.sync(), delay);
+  }
+  async sync() {
+    if (this.busy || this.closed || !backend || this.demo || !navigator.onLine)
+      return;
+    this.busy = true;
+    this.message = "";
+    this.notify();
+    try {
+      const work = async () => {
+        if (!backend || this.closed) return;
+        const {
+          data: { session },
+        } = await backend.auth.getSession();
+        if (session?.user.id !== this.owner)
+          throw Error("Sign in again to sync this journal.");
+        if (this.snapshot?.conflicts.length) return;
+        const { data: payload, error } = await backend.rpc("read_journal");
+        if (error) throw error;
+        if (this.closed) return;
+        const remote = payload as unknown as {
+          revision: number;
+          owner: string;
+          data: Journal;
+        };
+        if (remote.owner !== this.owner)
+          throw Error("Sign in with the journal owner account.");
+        await this.update((s) => {
+          if (s.conflicts.length || s.revision > remote.revision) return;
+          const merged = merge(s.base, s.data, remote.data);
+          Object.assign(s, {
+            base: remote.data,
+            data: merged.data,
+            revision: remote.revision,
+            conflicts: merged.conflicts,
+          });
+          convertDrafts(s, prefs(s).unit);
+          if (s.local.active)
+            for (const o of occurrences(s.data, s.local.active))
+              s.local.sections[o.id] ??= section(s, o);
+        }, false);
+        this.refreshed = true;
+        const s = this.snapshot;
+        if (!s || s.conflicts.length || this.closed) return;
+        const { changes, count } = diff(s.base, s.data);
+        if (!count) return;
+        for (const ex of changes.exercises?.put ?? []) {
+          const path = String(ex.image_path ?? "");
+          if (!path || s.base.exercises[ex.id]?.image_path === path) continue;
+          const blob = await (await db()).get("images", path);
+          if (blob) {
+            const { error } = await backend.storage
+              .from("exercise-images")
+              .upload(path, blob, { upsert: false });
+            if (error && !["409", "400"].includes(String(error.statusCode)))
+              throw error;
+            if (error) {
+              const check = await backend.storage
+                .from("exercise-images")
+                .download(path);
+              if (check.error) throw error;
+            }
+          }
+        }
+        if (this.closed) return;
+        const reply = await backend.rpc("write_journal", {
+          expected_owner: this.owner,
+          expected_revision: s.revision,
+          changes: changes as Json,
+        });
+        if (reply.error) throw reply.error;
+        if (reply.data === -1) {
+          this.schedule(40);
+          return;
+        }
+        await this.update((fresh) => {
+          fresh.base = s.data;
+          fresh.revision = reply.data;
+        }, false);
+        if (this.snapshot && diff(this.snapshot.base, this.snapshot.data).count)
+          this.schedule(50);
+      };
+      if (navigator.locks)
+        await navigator.locks.request(`jacked-sync-${this.owner}`, work);
+      else await work();
+    } catch (err) {
+      this.message =
+        (err as Error).message ||
+        "Sync failed. Your changes are saved on this device.";
+    } finally {
+      this.busy = false;
+      this.notify();
+    }
+  }
+}

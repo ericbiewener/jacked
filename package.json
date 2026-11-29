@@ -1,14 +1,24 @@
 {
   "name": "jacked",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "type": "module",
+  "description": "An offline-first strength training journal.",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/service-worker.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "check": "biome check . && tsc --noEmit && vitest run",
+    "deploy": "pnpm build && cf deploy ./dist",
+    "prepare": "husky",
+    "db:types": "node scripts/database-types.mjs",
+    "test:integration": "vite build --mode development && node scripts/service-worker.mjs && JACKED_LOCAL_SUPABASE=1 playwright test"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "lint-staged": {
+    "*": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"
+  },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
@@ -17,5 +27,30 @@
     }
   },
   "packageManager": "pnpm@12.23.0",
-  "type": "module"
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "@supabase/supabase-js": "^2.119.2",
+    "idb": "^8.0.4",
+    "lucide-react": "^1.82.0",
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "uuid": "^14.0.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "cf": "1.0.0-rc.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.2",
+    "supabase": "^3.4.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
 }

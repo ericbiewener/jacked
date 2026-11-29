@@ -1,0 +1,341 @@
+import { expect, test } from "@playwright/test";
+
+test("finishing can update the source routine or leave it as it was", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the local demo" }).click();
+  const startUpper = page.getByRole("button", {
+    name: /Upper body.*exercises/,
+  });
+  const first = page.locator(".exercise-card").first();
+  async function finish() {
+    await page.getByLabel("Workout options").click();
+    await page.getByRole("menuitem", { name: "Finish workout" }).click();
+  }
+  const prompt = page.getByRole("dialog", { name: "Finish workout?" });
+  const save = prompt.getByRole("checkbox", { name: /Update “Upper body”/ });
+  await startUpper.click();
+  const rowHeader = page.getByRole("button", {
+    name: "Seated cable row",
+    exact: true,
+  });
+  await expect(
+    first.getByRole("button", { name: "Barbell bench press", expanded: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Overhead press",
+      expanded: false,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(rowHeader).toHaveAttribute("aria-expanded", "false");
+  await rowHeader.locator(".thumbnail").click();
+  await expect(rowHeader).toHaveAttribute("aria-expanded", "true");
+  await page.reload();
+  await expect(rowHeader).toHaveAttribute("aria-expanded", "true");
+  await rowHeader.press("Enter");
+  await expect(rowHeader).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Quick Add" }).click();
+  await page.getByRole("button", { name: /Weighted plank/ }).click();
+  const plank = page
+    .locator(".exercise-card")
+    .filter({ hasText: "Weighted plank" });
+  await first.getByRole("button", { name: "Add set" }).click();
+  await finish();
+  await expect(save).not.toBeChecked();
+  await save.check();
+  await prompt.getByRole("button", { name: "Cancel" }).click();
+  await expect(plank).toBeVisible();
+  await finish();
+  await expect(save).not.toBeChecked();
+  await save.check();
+  await prompt.getByRole("button", { name: "Save routine and finish" }).click();
+  await expect(startUpper).toBeVisible();
+  await page.reload();
+  await startUpper.click();
+  await expect(plank).toBeVisible();
+  await expect(first.getByLabel("Set 4 reps")).toHaveCount(0);
+  await first.getByLabel("Complete set 1", { exact: true }).click();
+  await plank.getByLabel("Options for Weighted plank").click();
+  await page.getByRole("menuitem", { name: "Remove exercise" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(plank).toHaveCount(0);
+  await finish();
+  await prompt
+    .getByRole("button", { name: "Finish workout", exact: true })
+    .click();
+  await startUpper.click();
+  await expect(plank).toBeVisible();
+  await expect(first.getByLabel("Set 2 reps")).toHaveCount(0);
+});
+
+test("logs suggested and manual sets offline, restores drafts, resumes hidden exercises and corrects history", async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the local demo" }).click();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await context.setOffline(true);
+  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  const card = page.locator(".exercise-card").first();
+  await expect(card.getByLabel("Set 1 weight in lb")).toHaveAttribute(
+    "placeholder",
+    "100",
+  );
+  await card
+    .getByRole("button", { name: "Complete set 1", exact: true })
+    .click();
+  await expect(page.getByLabel("Rest timer")).toBeVisible();
+  await card.getByLabel("Set 2 weight in lb").fill("82.5");
+  await card
+    .getByRole("button", { name: "Complete set 2", exact: true })
+    .click();
+  await card.getByLabel("Set 3 weight in lb").fill("0");
+  await card.getByLabel("Set 3 reps").fill("12");
+  await card.getByLabel("Set 3 reps").press("Enter");
+  await expect(card.locator(".logged")).toHaveCount(3);
+  await card.getByRole("button", { name: "Add set" }).click();
+  await card.getByLabel("Set 4 weight in lb").fill("45");
+  await page.reload();
+  await expect(card.getByLabel("Set 4 weight in lb")).toHaveValue("45");
+  await expect(page.getByLabel("Rest timer")).toBeVisible();
+  await card.getByLabel("Options for Barbell bench press").click();
+  await page
+    .getByRole("menuitem", { name: "Hide from current workout" })
+    .click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator(".exercise-card")).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator(".exercise-card")).toHaveCount(2);
+  await page.getByLabel("Workout options").click();
+  await page.getByRole("menuitem", { name: "Finish workout" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Finish workout?" }),
+  ).toContainText("Entries in unfinished sets will be discarded.");
+  await page
+    .getByRole("button", { name: "Finish workout", exact: true })
+    .click();
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Resume", exact: true })
+    .first()
+    .click();
+  await expect(card.locator(".logged")).toHaveCount(3);
+  await card.getByLabel("Recorded set 1 options").click();
+  await page.getByRole("menuitem", { name: "Correct set" }).click();
+  await page.getByLabel("Weight (lb)", { exact: true }).fill("95");
+  await page.getByRole("button", { name: "Save correction" }).click();
+  await expect(card.locator(".logged").first()).toContainText("95");
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+test("edits exercises and routines and uses timed rows", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await nav.getByRole("button", { name: "Exercises" }).click();
+  await page.getByText("New exercise", { exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Side plank");
+  await page.getByLabel("Subtitle").fill("  Elbow under shoulder  ");
+  const tracking = page.getByRole("group", { name: "Tracking type" });
+  await expect(
+    tracking.getByRole("button", { name: "Repetitions" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await tracking.getByRole("button", { name: "Timed (seconds)" }).click();
+  await page.getByLabel("Rest override (seconds)").fill("1");
+  await page.getByRole("button", { name: "Save exercise" }).click();
+  await nav.getByRole("button", { name: "Routines" }).click();
+  await page.getByRole("button", { name: "New routine" }).click();
+  await page.getByLabel("Routine name").fill("Core");
+  await page.getByText("Add exercise", { exact: true }).click();
+  await page.getByRole("button", { name: /Side plank/ }).click();
+  await page.getByText("Add exercise", { exact: true }).click();
+  await page.getByRole("button", { name: /Back squat/ }).click();
+  const editor = page.getByRole("dialog", { name: "New routine" });
+  await expect(editor.getByRole("spinbutton")).toHaveCount(0);
+  const squat = editor
+    .locator(".editor-entry")
+    .filter({ hasText: "Back squat" });
+  await squat.getByLabel("Move exercise up").click();
+  await expect(squat.getByLabel("Move exercise up")).toBeDisabled();
+  await squat.getByLabel("Move exercise down").click();
+  await expect(squat.getByLabel("Move exercise down")).toBeDisabled();
+  await squat.getByLabel("Remove routine entry").click();
+  await expect(squat).toHaveCount(0);
+  await page.getByRole("button", { name: "Save routine" }).click();
+  await page
+    .locator(".routine-card")
+    .filter({ hasText: "Core" })
+    .getByText("Start routine")
+    .click();
+  const heading = page.locator(".exercise-name");
+  await expect(heading.locator("small")).toHaveText("Elbow under shoulder");
+  await page.getByLabel("Set 1 weight in lb").fill("0");
+  await page.getByLabel("Set 1 seconds").fill("45");
+  await page.getByLabel("Set 1 seconds").press("Enter");
+  await expect(page.getByLabel("Rest timer")).toContainText("Rest ended");
+  await page.reload();
+  await expect(page.getByLabel("Rest timer")).toContainText("Rest ended");
+  await page.getByLabel("Options for Side plank").click();
+  await page.getByRole("menuitem", { name: "Notes and history" }).click();
+  const detail = page.getByRole("dialog", { name: "Side plank", exact: true });
+  await detail.getByRole("button", { name: "Edit exercise" }).click();
+  await expect(
+    tracking.getByRole("button", { name: "Timed (seconds)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Subtitle")).toHaveValue("Elbow under shoulder");
+  await page.getByLabel("Subtitle").fill(" ");
+  await page.getByRole("button", { name: "Save exercise" }).click();
+  await detail.getByRole("button", { name: "Close dialog" }).click();
+  await expect(heading).toHaveText("Side plank");
+  await expect(heading.locator("small")).toHaveCount(0);
+});
+test("foreground expiry schedules the audio chime offline with notifications denied", async ({
+  page,
+  context,
+}) => {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Browser.setPermission", {
+    browserContextId: (await cdp.send("Target.getTargetInfo")).targetInfo
+      .browserContextId,
+    permission: { name: "notifications" },
+    setting: "denied",
+    origin: "http://127.0.0.1:4173",
+  });
+  await page.addInitScript(() => {
+    const original = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (time) {
+      document.documentElement.dataset.tones = String(
+        Number(document.documentElement.dataset.tones ?? 0) + 1,
+      );
+      return original.call(this, time);
+    };
+  });
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await context.setOffline(true);
+  expect(await page.evaluate(() => Notification.permission)).toBe("denied");
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Default rest (seconds)").fill("2");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Rest duration saved.")).toBeVisible();
+  await nav.getByRole("button", { name: "Workout", exact: true }).click();
+  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  const card = page.locator(".exercise-card").first();
+  await card.getByLabel("Complete set 1").click();
+  const timer = page.getByLabel("Rest timer");
+  await timer.getByRole("button", { name: "+15s" }).click();
+  await expect(timer).toContainText(/0:1[67]/);
+  await timer.getByRole("button", { name: "Skip" }).click();
+  await expect(timer).toHaveCount(0);
+  await card.getByLabel("Complete set 2").click();
+  await expect(timer).toContainText("Rest ended");
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.tones))
+    .toBe("2");
+  await page.reload();
+  await expect(timer).toContainText("Rest ended");
+  expect(
+    await page.evaluate(() => document.documentElement.dataset.tones),
+  ).toBeUndefined();
+});
+test("one tagged workout notification follows rest changes and closes when the workout finishes", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["notifications"]);
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const notifications = () =>
+    page.evaluate(async () =>
+      (
+        await (
+          await navigator.serviceWorker.ready
+        ).getNotifications({ tag: "jacked-workout" })
+      ).map((n) => n.body),
+    );
+  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await expect
+    .poll(notifications)
+    .toEqual([expect.stringContaining("Workout active")]);
+  const first = page.locator(".exercise-card").first();
+  await first.getByLabel("Complete set 1").click();
+  await expect
+    .poll(notifications)
+    .toEqual([expect.stringContaining("Rest ends at")]);
+  const before = await notifications();
+  await page.getByRole("button", { name: "+15s" }).click();
+  await expect.poll(notifications).not.toEqual(before);
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect
+    .poll(notifications)
+    .toEqual([expect.stringContaining("Workout active")]);
+  await page.getByLabel("Workout options").click();
+  await page.getByRole("menuitem", { name: "Finish workout" }).click();
+  await page
+    .getByRole("button", { name: "Finish workout", exact: true })
+    .click();
+  await expect.poll(notifications).toEqual([]);
+});
+
+test("deleting a workout requires confirmation and only stops the selected session", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the local demo" }).click();
+  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .locator(".exercise-card")
+    .first()
+    .getByLabel("Complete set 1")
+    .click();
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await nav.getByRole("button", { name: "Saved", exact: true }).click();
+  const lower = page.locator(".saved-item").filter({ hasText: "Lower body" });
+  const confirm = page.getByRole("dialog", { name: "Delete workout?" });
+  await lower.getByRole("button", { name: /Delete workout/ }).click();
+  await expect(confirm).toContainText("Lower body");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(lower).toHaveCount(1);
+  await lower.getByRole("button", { name: /Delete workout/ }).click();
+  await confirm
+    .getByRole("button", { name: "Delete workout", exact: true })
+    .click();
+  await expect(lower).toHaveCount(0);
+  await expect(page.getByLabel("Rest timer")).toBeVisible();
+  await nav.getByRole("button", { name: "Workout", exact: true }).click();
+  await page.getByLabel("Workout options").click();
+  await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await expect(confirm).toContainText("Upper body");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".logged")).toHaveCount(1);
+  await page.getByLabel("Workout options").click();
+  await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await confirm
+    .getByRole("button", { name: "Delete workout", exact: true })
+    .click();
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Empty workout" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".saved-item")).toHaveCount(1);
+  await expect(page.locator(".saved-item")).toContainText("9 sets");
+  await expect(
+    page.getByRole("button", { name: /Lower body.*exercises/ }),
+  ).toBeVisible();
+});

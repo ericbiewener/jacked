@@ -1,0 +1,279 @@
+import { execFileSync } from "node:child_process";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { createClient, type Session } from "@supabase/supabase-js";
+import type { Database, Json } from "../src/data/database.types";
+import { diff } from "../src/data/merge";
+import {
+  append,
+  complete,
+  displayWeight,
+  emptyDevice,
+  emptyJournal,
+  finishWorkout,
+  ids,
+  type Journal,
+  newExercise,
+  sets,
+  start,
+} from "../src/data/model";
+
+test("private Data API and two offline devices reconcile records and conflicts", async ({
+  browser,
+}) => {
+  test.skip(
+    !process.env.JACKED_LOCAL_SUPABASE,
+    "Requires the local Supabase stack and a build pointed at it.",
+  );
+  test.setTimeout(120000);
+  const env = JSON.parse(
+    execFileSync("pnpm", ["exec", "supabase", "status", "-o", "json"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }),
+  );
+  const url = env.API_URL as string;
+  if (new URL(url).hostname !== "127.0.0.1")
+    throw Error("Integration tests require loopback Supabase.");
+  const opts = { auth: { autoRefreshToken: false, persistSession: false } },
+    admin = createClient<Database>(url, env.SERVICE_ROLE_KEY, opts);
+  const users: string[] = [],
+    contexts: BrowserContext[] = [];
+  async function signup() {
+    const email = `${ids()}@example.test`,
+      password = ids();
+    const created = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    if (created.error) throw created.error;
+    users.push(created.data.user.id);
+    const client = createClient<Database>(url, env.ANON_KEY, opts);
+    const { data, error } = await client.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error || !data.session) throw error;
+    return { client, session: data.session };
+  }
+  async function device(session: Session) {
+    const ctx = await browser.newContext({
+      viewport: { width: 393, height: 851 },
+      isMobile: true,
+    });
+    contexts.push(ctx);
+    await ctx.addInitScript((s: Session) => {
+      if (!localStorage.getItem("test-auth-initialized")) {
+        localStorage.setItem("sb-127-auth-token", JSON.stringify(s));
+        localStorage.setItem("test-auth-initialized", "1");
+      }
+    }, session);
+    const page = await ctx.newPage();
+    await page.goto("/");
+    await expect(
+      page.getByRole("button", { name: "Synced", exact: true }),
+    ).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    return { page, ctx };
+  }
+  async function edit(page: Page, field: string, value: string) {
+    await page
+      .getByRole("navigation", { name: "Mobile navigation" })
+      .getByRole("button", { name: "Exercises" })
+      .click();
+    await page.getByRole("button", { name: /Test press/ }).click();
+    await page.getByLabel("Correct set 1").click();
+    await page.getByLabel(field, { exact: true }).fill(value);
+    await page.getByRole("button", { name: "Save correction" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Correct set 1" }),
+    ).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
+  }
+  try {
+    const a = await signup(),
+      b = await signup(),
+      owner = a.session.user.id;
+    const local = { owner, data: emptyJournal(), local: emptyDevice() };
+    const e = newExercise("Test press");
+    local.data.exercises[e.id] = e;
+    start(local, null, 100);
+    const o = append(local, e, false, 102);
+    Object.assign(local.local.sections[o].rows[1], {
+      weight: "100",
+      amount: "10",
+    });
+    complete(local, o, 1, false, 103);
+    finishWorkout(local, 150);
+    const set = sets(local.data, o)[0];
+    const changes = diff(emptyJournal(), local.data).changes as Json;
+    const create = await a.client.rpc("write_journal", {
+      changes,
+      expected_owner: owner,
+      expected_revision: 0,
+    });
+    expect(create.error).toBeNull();
+    expect(create.data).toBe(1);
+    const stale = await a.client.rpc("write_journal", {
+      changes,
+      expected_owner: owner,
+      expected_revision: 0,
+    });
+    expect(stale.data).toBe(-1);
+    expect(
+      (await b.client.from("exercises").select("*").eq("id", e.id)).data,
+    ).toEqual([]);
+    expect(
+      (
+        await b.client.rpc("write_journal", {
+          changes,
+          expected_owner: owner,
+          expected_revision: 0,
+        })
+      ).error,
+    ).toBeTruthy();
+    expect(
+      (
+        await b.client.rpc("write_journal", {
+          changes,
+          expected_owner: b.session.user.id,
+          expected_revision: 0,
+        })
+      ).error,
+    ).toBeTruthy();
+    const path = `${owner}/${ids()}`;
+    const bucket = a.client.storage.from("exercise-images");
+    expect(
+      (await bucket.upload(path, new Blob(["image"], { type: "image/png" })))
+        .error,
+    ).toBeNull();
+    expect(
+      (await b.client.storage.from("exercise-images").download(path)).error,
+    ).toBeTruthy();
+    await bucket.remove([path]);
+    const read = async () => {
+      const result = await a.client.rpc("read_journal");
+      if (result.error) throw result.error;
+      return (result.data as unknown as { data: Journal }).data;
+    };
+    const weight = async () =>
+      displayWeight((await read()).completed_sets[set.id].weight_kg, "lb");
+    const first = await device(a.session),
+      second = await device(a.session);
+    await first.ctx.setOffline(true);
+    await second.ctx.setOffline(true);
+    await edit(first.page, "Weight (lb)", "105");
+    await edit(second.page, "Reps", "8");
+    await first.ctx.setOffline(false);
+    await expect.poll(weight).toBe("105");
+    await second.ctx.setOffline(false);
+    await expect
+      .poll(async () => (await read()).completed_sets[set.id].amount)
+      .toBe(8);
+    expect(await weight()).toBe("105");
+    await first.page.reload();
+    await expect(
+      first.page.getByRole("button", { name: "Synced", exact: true }),
+    ).toBeVisible();
+    await first.ctx.setOffline(true);
+    await second.ctx.setOffline(true);
+    await edit(first.page, "Weight (lb)", "110");
+    await edit(second.page, "Weight (lb)", "115");
+    await first.ctx.setOffline(false);
+    await expect.poll(weight).toBe("110");
+    await second.ctx.setOffline(false);
+    await second.page
+      .getByRole("button", { name: "Review sync conflicts" })
+      .click();
+    await second.page.getByRole("button", { name: /This device/ }).click();
+    await expect.poll(weight).toBe("115");
+    await first.ctx.setOffline(true);
+    const nav = first.page.getByRole("navigation", {
+      name: "Mobile navigation",
+    });
+    await nav.getByRole("button", { name: "Workout", exact: true }).click();
+    await first.page.getByRole("button", { name: "Empty workout" }).click();
+    await first.page.getByRole("button", { name: "Quick Add" }).click();
+    await first.page.getByRole("button", { name: /Test press/ }).click();
+    const heading = first.page.locator(".exercise-name");
+    await expect(heading).toHaveText("Test press");
+    await first.page.getByLabel("Options for Test press").click();
+    await first.page
+      .getByRole("menuitem", { name: "Notes and history" })
+      .click();
+    const detail = first.page.getByRole("dialog", {
+      name: "Test press",
+      exact: true,
+    });
+    await detail.getByRole("button", { name: "Edit exercise" }).click();
+    await first.page.getByLabel("Subtitle").fill("Neutral grip");
+    await first.page.getByRole("button", { name: "Save exercise" }).click();
+    await detail.getByRole("button", { name: "Close dialog" }).click();
+    await first.page.getByLabel("Complete set 1").click();
+    await first.page.reload();
+    await expect(heading.locator("small")).toHaveText("Neutral grip");
+    await expect(first.page.locator(".logged")).toHaveCount(1);
+    await first.page.getByLabel("Workout options").click();
+    await first.page.getByRole("menuitem", { name: "Finish workout" }).click();
+    const finish = first.page.getByRole("dialog", { name: "Finish workout?" });
+    await finish
+      .getByRole("checkbox", { name: /Save this workout as a new routine/ })
+      .check();
+    await finish
+      .getByRole("button", { name: "Save routine and finish" })
+      .click();
+    await expect(finish.getByLabel("Routine name")).toBeFocused();
+    await finish.getByLabel("Routine name").fill("Travel press");
+    await first.page
+      .getByRole("button", { name: "Save routine and finish", exact: true })
+      .click();
+    await expect(
+      first.page.getByRole("button", { name: /Travel press.*exercise/ }),
+    ).toBeVisible();
+    await first.ctx.setOffline(false);
+    await expect
+      .poll(async () => Object.keys((await read()).completed_sets).length)
+      .toBe(2);
+    expect(Object.keys((await read()).occurrences)).toHaveLength(2);
+    // Delete the second session offline and check the entire persisted journal after reconnect.
+    await first.ctx.setOffline(true);
+    await nav.getByRole("button", { name: "Saved", exact: true }).click();
+    const saved = first.page.locator(".saved-item");
+    await saved
+      .first()
+      .getByRole("button", { name: /Delete workout/ })
+      .click();
+    await first.page
+      .getByRole("dialog", { name: "Delete workout?" })
+      .getByRole("button", { name: "Delete workout", exact: true })
+      .click();
+    await expect(saved).toHaveCount(1);
+    await first.page.reload();
+    await expect(saved).toHaveCount(1);
+    await first.ctx.setOffline(false);
+    await expect
+      .poll(async () => Object.keys((await read()).workouts).length)
+      .toBe(1);
+    const remaining = await read();
+    expect(Object.keys(remaining.occurrences)).toEqual([o]);
+    expect(Object.keys(remaining.completed_sets)).toEqual([set.id]);
+    expect(Object.keys(remaining.intervals)).toEqual(
+      Object.keys(local.data.intervals),
+    );
+    expect(remaining.exercises[e.id].subtitle).toBe("Neutral grip");
+    const [routine] = Object.values(remaining.routines);
+    expect(routine.name).toBe("Travel press");
+    expect(Object.values(remaining.routine_entries)).toEqual([
+      expect.objectContaining({
+        routine_id: routine.id,
+        exercise_id: e.id,
+        default_sets: null,
+      }),
+    ]);
+  } finally {
+    for (const ctx of contexts) await ctx.close();
+    for (const id of users) await admin.auth.admin.deleteUser(id);
+  }
+});
