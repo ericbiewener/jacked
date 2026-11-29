@@ -9,7 +9,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   append,
   type Draft,
@@ -250,6 +250,21 @@ function ExerciseCard({
             {e.subtitle && <small>{e.subtitle}</small>}
           </span>
         </button>
+        {nums.length > 0 && (
+          <span
+            className="set-progress"
+            role="img"
+            aria-label={`${rec.length} of ${nums.length} sets complete`}
+            title={`${rec.length} of ${nums.length} sets complete`}
+            style={{
+              backgroundImage: `conic-gradient(var(--teal) ${(rec.length / nums.length) * 100}%, var(--line) 0)`,
+            }}
+          >
+            <span>
+              {rec.length}/{nums.length}
+            </span>
+          </span>
+        )}
         <Menu
           label={`Options for ${e.name}`}
           items={[
@@ -437,6 +452,56 @@ export function Saved({ compact = false }: { compact?: boolean }) {
     </>
   );
 }
+function WeeklyActivity() {
+  const { s, now } = useUI();
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const workouts = s.data.workouts;
+  const days = useMemo(() => {
+    const counts = new Map<number, number>();
+    const first = new Date(today);
+    first.setDate(first.getDate() - 6);
+    for (const workout of Object.values(workouts)) {
+      if (workout.started_at < first.getTime()) continue;
+      const day = new Date(workout.started_at).setHours(0, 0, 0, 0);
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(first);
+      date.setDate(first.getDate() + index);
+      return {
+        timestamp: date.getTime(),
+        label: dateLabel(date.getTime()),
+        weekday: date.toLocaleDateString(undefined, { weekday: "short" }),
+        number: date.getDate(),
+        count: counts.get(date.getTime()) ?? 0,
+      };
+    });
+  }, [today, workouts]);
+  const total = days.reduce((sum, day) => sum + day.count, 0);
+  return (
+    <section className="week-card">
+      <h2 className="eyebrow">Last 7 days</h2>
+      <p className="week-total">
+        <strong>{total}</strong> {total === 1 ? "workout" : "workouts"}
+      </p>
+      <ol className="week-strip">
+        {days.map(({ timestamp, label, weekday, number, count }) => (
+          <li
+            key={timestamp}
+            aria-current={timestamp === today ? "date" : undefined}
+          >
+            <span className="sr-only">
+              {label}, {count} {count === 1 ? "workout" : "workouts"}
+            </span>
+            <span aria-hidden="true">{weekday}</span>
+            <b aria-hidden="true">{number}</b>
+            <i aria-hidden="true" className={count ? "trained" : undefined} />
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 export function WorkoutView() {
   const { s, run, now } = useUI(),
     actions = useWorkoutActions(),
@@ -448,20 +513,23 @@ export function WorkoutView() {
   if (!w)
     return (
       <>
-        <div className="start-hero">
-          <div>
-            <Dumbbell />
+        <div className="workout-overview">
+          <WeeklyActivity />
+          <section className="start-hero">
+            <div className="hero-label">
+              <Dumbbell size={18} />
+              Freestyle
+            </div>
             <h2>Start a workout</h2>
-            <p>Train freestyle or select a routine below.</p>
             <button
               type="button"
-              className="btn primary"
+              className="btn"
               onClick={() => actions.start(null)}
             >
               <Plus />
               Empty workout
             </button>
-          </div>
+          </section>
         </div>
         <div className="section-head">
           <h2>

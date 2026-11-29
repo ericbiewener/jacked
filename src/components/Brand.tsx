@@ -6,7 +6,7 @@ export function Brand() {
         <i />
         <i />
       </span>
-      JACKED
+      Jacked
     </span>
   );
 }

@@ -184,9 +184,9 @@ export default function Journal({
       }}
     >
       <div className="layout">
-        <aside className="sidebar">
+        <header className="app-header">
           <Brand />
-          <nav aria-label="Main navigation">
+          <nav className="desktop-nav" aria-label="Main navigation">
             {tabs.map((t) => (
               <button
                 type="button"
@@ -199,75 +199,66 @@ export default function Journal({
               </button>
             ))}
           </nav>
-          <div className="side-account">
-            <div className="avatar">
-              {account.demo ? "D" : account.label[0]?.toUpperCase()}
+          <button
+            type="button"
+            className="status"
+            onClick={() => nav("Settings")}
+          >
+            <StatusIcon size={16} />
+            {status}
+          </button>
+        </header>
+        <main className="main">
+          <div className="page-heading">
+            <div>
+              <p>
+                {new Date(now).toLocaleDateString(undefined, {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                })}
+              </p>
+              <h1>{page === "Workout" ? "Workout log" : page}</h1>
             </div>
-            <span>
-              <strong>{account.demo ? "Demo journal" : account.label}</strong>
-              <small>
-                {account.demo ? "On this device" : "Personal journal"}
-              </small>
-            </span>
+            <div className="journal-account">
+              <span className="avatar" aria-hidden="true">
+                {account.demo ? "D" : account.label[0]?.toUpperCase()}
+              </span>
+              <span>{account.demo ? "Demo journal" : account.label}</span>
+            </div>
           </div>
-        </aside>
-        <div className="workspace">
-          <div className="topline">
-            <span className="mobile-brand">
-              <Brand />
-            </span>
-            <span className="desktop-date">
-              {new Date(now).toLocaleDateString(undefined, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-              })}
-            </span>
+          {(s.conflicts.length > 0 || store.message) && page !== "Settings" && (
             <button
               type="button"
-              className="status"
+              className="warning notice-link"
               onClick={() => nav("Settings")}
             >
-              <StatusIcon size={16} />
-              {status}
+              {s.conflicts.length
+                ? "Resolve conflicting changes in Settings."
+                : `${store.message} · Review sync`}
             </button>
-          </div>
-          <main className="main">
-            <h1>{page === "Workout" ? "Workout log" : page}</h1>
-            {(s.conflicts.length > 0 || store.message) &&
-              page !== "Settings" && (
-                <button
-                  type="button"
-                  className="warning notice-link"
-                  onClick={() => nav("Settings")}
-                >
-                  {s.conflicts.length
-                    ? "Resolve conflicting changes in Settings."
-                    : `${store.message} · Review sync`}
-                </button>
-              )}
-            {page === "Workout" ? (
-              <WorkoutView />
-            ) : page === "Exercises" ? (
-              <Library />
-            ) : page === "Routines" ? (
-              <Routines />
-            ) : page === "Saved workouts" ? (
-              <Saved />
-            ) : (
-              <Settings
-                permission={perm}
-                requestPermission={async () => {
-                  try {
-                    setPerm(await Notification.requestPermission());
-                  } catch (e) {
-                    error((e as Error).message);
-                  }
-                }}
-              />
-            )}
-          </main>
-        </div>
+          )}
+          {page === "Workout" ? (
+            <WorkoutView />
+          ) : page === "Exercises" ? (
+            <Library />
+          ) : page === "Routines" ? (
+            <Routines />
+          ) : page === "Saved workouts" ? (
+            <Saved />
+          ) : (
+            <Settings
+              permission={perm}
+              requestPermission={async () => {
+                try {
+                  setPerm(await Notification.requestPermission());
+                } catch (e) {
+                  error((e as Error).message);
+                }
+              }}
+            />
+          )}
+        </main>
         <nav className="mobile-nav" aria-label="Mobile navigation">
           {tabs.map((t) => (
             <button
@@ -277,7 +268,7 @@ export default function Journal({
               onClick={() => nav(t.name)}
             >
               <t.icon />
-              {t.short}
+              <span>{t.short}</span>
             </button>
           ))}
         </nav>

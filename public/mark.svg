@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title>Jacked</title><rect width="100" height="100" rx="20" fill="#1a1b17"/><g transform="skewX(-12)" fill="#ff623c"><path d="M33 41h11v25H33zM48 25h12v50H48zM64 33h12v33H64z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>Jacked</title>
+  <defs>
+    <linearGradient id="aurora" x1="0" y1="0" x2=".64" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#9be0d8"/>
+      <stop offset=".5" stop-color="#f6b08a"/>
+      <stop offset="1" stop-color="#be9bf2"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="25" fill="url(#aurora)"/>
+  <g transform="skewX(-12)" fill="#121014">
+    <rect x="39" y="37" width="11" height="27" rx="5"/>
+    <rect x="55" y="24" width="11" height="52" rx="5"/>
+    <rect x="71" y="32" width="11" height="37" rx="5"/>
+  </g>
+</svg>

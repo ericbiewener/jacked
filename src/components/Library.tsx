@@ -344,6 +344,14 @@ export function ExerciseDetail({
         .filter((v) => v.o.exercise_id === id && v.rows.length),
     }))
     .filter((v) => v.occ.length);
+  const latest = history[0];
+  const lastSets = latest?.occ.flatMap(({ rows }) => rows) ?? [];
+  const heaviest = lastSets.reduce(
+    (max, set) => Math.max(max, set.weight_kg),
+    0,
+  );
+  const sessionLabel =
+    latest?.w.id === s.local.active ? "This session" : "Last session";
   return (
     <Modal title={e.name} onClose={onClose}>
       <div className="detail-summary">
@@ -392,6 +400,28 @@ export function ExerciseDetail({
           {e.archived ? "Restore" : "Archive"}
         </button>
       </div>
+      {latest && (
+        <section
+          className="last-session"
+          aria-label={`${sessionLabel} summary`}
+        >
+          <div className="split">
+            <h3 className="eyebrow">{sessionLabel}</h3>
+            <span>{dateLabel(latest.w.started_at)}</span>
+          </div>
+          <div className="split">
+            <div>
+              <strong>
+                {displayWeight(heaviest, unit)} <small>{unit}</small>
+              </strong>
+              <span>Heaviest set</span>
+            </div>
+            <span className="set-count">
+              {lastSets.length} {lastSets.length === 1 ? "set" : "sets"}
+            </span>
+          </div>
+        </section>
+      )}
       <h3 className="subhead">
         <History />
         Performance history
