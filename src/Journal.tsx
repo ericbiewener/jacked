@@ -233,16 +233,7 @@ export default function Journal({
         </header>
         <main className="main">
           <div className="page-heading">
-            <div>
-              <p>
-                {new Date(now).toLocaleDateString(undefined, {
-                  weekday: "long",
-                  month: "long",
-                  day: "numeric",
-                })}
-              </p>
-              <h1>{page === "Workout" ? "Workout log" : page}</h1>
-            </div>
+            <h1>{page === "Workout" ? "Workout log" : page}</h1>
             <div className="journal-account">
               <span className="avatar" aria-hidden="true">
                 {account.demo ? "D" : account.label[0]?.toUpperCase()}
@@ -288,11 +279,11 @@ export default function Journal({
               type="button"
               key={t.name}
               ref={page === t.name ? trackMobileSelection : undefined}
+              aria-label={t.short}
               aria-current={page === t.name ? "page" : undefined}
               onClick={() => nav(t.name)}
             >
-              <t.icon />
-              <span>{t.short}</span>
+              <t.icon aria-hidden="true" />
             </button>
           ))}
         </nav>
