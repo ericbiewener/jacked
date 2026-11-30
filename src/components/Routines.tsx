@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Layers, Play, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { type Entry, entries, ids, move, type Routine } from "../data/model";
-import { Empty, Menu, Modal, Picker, useUI } from "./shared";
+import { Empty, IgnoreRestTimer, Menu, Modal, Picker, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
 
 function RoutineEditor({
@@ -36,8 +36,13 @@ function RoutineEditor({
         for (const row of rows) {
           const old = initial.find((r) => r.id === row.id);
           if (!old) f.data.routine_entries[row.id] = { ...row };
-          else if (old.rank !== row.rank && f.data.routine_entries[row.id])
-            f.data.routine_entries[row.id].rank = row.rank;
+          else {
+            const current = f.data.routine_entries[row.id];
+            if (!current) continue;
+            if (old.rank !== row.rank) current.rank = row.rank;
+            if (old.ignore_rest_timer !== row.ignore_rest_timer)
+              current.ignore_rest_timer = row.ignore_rest_timer;
+          }
         }
       })
     )
@@ -62,7 +67,11 @@ function RoutineEditor({
         </label>
         <h3>Exercise order</h3>
         {rows.map((r, i) => (
-          <div className="editor-entry" key={r.id}>
+          <fieldset
+            className="editor-entry"
+            key={r.id}
+            aria-label={`Exercise ${i + 1}: ${s.data.exercises[r.exercise_id]?.name}`}
+          >
             <div className="entry-name">
               <b>{i + 1}</b>
               <span>
@@ -100,7 +109,19 @@ function RoutineEditor({
                 <Trash2 />
               </button>
             </div>
-          </div>
+            <IgnoreRestTimer
+              checked={r.ignore_rest_timer ?? false}
+              onChange={(checked) =>
+                setRows((rows) =>
+                  rows.map((row) =>
+                    row.id === r.id
+                      ? { ...row, ignore_rest_timer: checked }
+                      : row,
+                  ),
+                )
+              }
+            />
+          </fieldset>
         ))}
         <button
           type="button"
@@ -119,13 +140,14 @@ function RoutineEditor({
         <Picker
           title="Add to routine"
           onClose={() => setPick(false)}
-          onPick={(e) => {
+          onPick={(e, ignoreRestTimer) => {
             setRows([
               ...rows,
               {
                 id: ids(),
                 routine_id: id,
                 exercise_id: e.id,
+                ignore_rest_timer: ignoreRestTimer,
                 rank: (rows.at(-1)?.rank ?? 0) + 1,
                 default_sets: null,
               },

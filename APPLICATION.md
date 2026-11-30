@@ -206,7 +206,7 @@ Upon completion:
 - Resolve the final values and persist a completed set for this occurrence immediately, or queue it durably when offline.
 - Record its set number and completion time.
 - Show the row as completed.
-- Start the rest timer automatically.
+- Start the rest timer automatically unless this occurrence is marked **Ignore rest timer**.
 - Do not require subsequent workout submission.
 
 Completing the same row twice, rapid tapping, re-rendering, or retrying synchronization must not create duplicate records or trigger duplicate rest timers.
@@ -248,11 +248,14 @@ Determine the timer duration for a completed set using:
 
 The first-use default is 90 seconds. The user can change it in Settings.
 
+Each routine entry has an **Ignore rest timer** checkbox, initially off. Quick Add starts with it on. The choice applies to that occurrence, including when the workout is resumed or saved as a routine.
+
 ### 7.2 Timer behavior
 
-- Start automatically upon a set transitioning from incomplete to complete, regardless of whether completion came from the checkbox or manual entry of both values.
+- For an exercise marked **Ignore rest timer**, log its sets and leave the current timer and its alert alone.
+- For other exercises, start automatically upon a set transitioning from incomplete to complete, regardless of whether completion came from the checkbox or manual entry of both values.
 - Start even if the user is offline; synchronization must not delay it.
-- Use one active rest countdown at a time. Completing another set restarts/replaces the countdown using that set's applicable duration.
+- Use one active rest countdown at a time. Completing another timer-enabled set replaces the countdown using that set's applicable duration.
 - Keep the countdown visible within the app, regardless of which exercise the user is viewing.
 - Show remaining time in a readable minutes-and-seconds format.
 - Offer controls to adjust the remaining time or skip the current rest. An adjustment updates the deadline for this countdown only. Skipping cancels the deadline and its alert.

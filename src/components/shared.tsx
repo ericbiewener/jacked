@@ -156,6 +156,25 @@ export function SearchBox({
     </label>
   );
 }
+export function IgnoreRestTimer({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="timer-choice">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+      />
+      Ignore rest timer
+    </label>
+  );
+}
+
 export function Picker({
   title,
   onPick,
@@ -163,12 +182,13 @@ export function Picker({
   quick = false,
 }: {
   title: string;
-  onPick: (e: Exercise) => void;
+  onPick: (e: Exercise, ignoreRestTimer: boolean) => void;
   onClose: () => void;
   quick?: boolean;
 }) {
   const { s } = useUI();
   const [query, setQuery] = useState("");
+  const [ignoreRestTimer, setIgnoreRestTimer] = useState(quick);
   const all = Object.values(s.data.exercises)
     .filter(
       (e) => !e.archived && e.name.toLowerCase().includes(query.toLowerCase()),
@@ -185,13 +205,17 @@ export function Picker({
         onChange={setQuery}
         placeholder="Search exercises"
       />
+      <IgnoreRestTimer
+        checked={ignoreRestTimer}
+        onChange={setIgnoreRestTimer}
+      />
       <div className="pick-list">
         {all.map((e) => (
           <button
             type="button"
             className="pick"
             key={e.id}
-            onClick={() => onPick(e)}
+            onClick={() => onPick(e, ignoreRestTimer)}
           >
             <Thumbnail exercise={e} />
             <span>

@@ -37,6 +37,37 @@ function fixture() {
   return { s, exercise };
 }
 describe("workout journal", () => {
+  it("logs timer-ignored sets without changing an idle, running, or ended timer", () => {
+    const { s, exercise } = fixture();
+    start(s, null, 1);
+    const ignored = append(s, exercise, true, 2);
+    const timed = append(s, exercise, true, 3, { ignoreRestTimer: false });
+    const log = (occ: string, n: number, at: number, manual: boolean) => {
+      s.local.sections[occ].rows[n] = {
+        weight: "25",
+        amount: "10",
+        unit: "lb",
+      };
+      complete(s, occ, n, manual, at);
+    };
+    log(ignored, 1, 1000, true);
+    expect(s.local.timer).toBeNull();
+    log(timed, 1, 2000, false);
+    const timer = {
+      set: sets(s.data, timed)[0].id,
+      end: 92000,
+      alerted: false,
+    };
+    expect(s.local.timer).toEqual(timer);
+    log(ignored, 2, 3000, false);
+    expect(s.local.timer).toEqual(timer);
+    undo(s, sets(s.data, ignored)[0].id);
+    expect(s.local.timer).toEqual(timer);
+    s.local.timer = { ...timer, alerted: true };
+    log(ignored, 3, 93000, true);
+    expect(s.local.timer).toEqual({ ...timer, alerted: true });
+    expect(sets(s.data, ignored).map((r) => r.set_number)).toEqual([2, 3]);
+  });
   it("copies the preceding row's weight in the current unit when adding a set", () => {
     const { s, exercise } = fixture();
     start(s, null, 10);
@@ -80,7 +111,7 @@ describe("workout journal", () => {
     resume(s, w, 60);
     expect(occurrences(s.data, w)).toHaveLength(2);
     start(s, null, 100);
-    const c = append(s, e, true, 101);
+    const c = append(s, e, false, 101);
     expect(Object.keys(s.local.sections[c].rows)).toEqual(["1", "2", "3"]);
     complete(s, c, 1, false, 110);
     expect(sets(s.data, c)).toHaveLength(0);
@@ -138,10 +169,15 @@ describe("workout journal", () => {
         routine_id: r,
         exercise_id: e.id,
         default_sets: n,
+        ignore_rest_timer: n === 2,
         rank: n,
       };
     }
     const w = start(s, r, 10);
+    expect(occurrences(s.data, w).map((o) => o.ignore_rest_timer)).toEqual([
+      false,
+      true,
+    ]);
     expect(
       occurrences(s.data, w).map((o) =>
         Object.keys(s.local.sections[o.id].rows),
@@ -185,6 +221,7 @@ describe("workout journal", () => {
         exercise_id: i === 1 ? archived.id : exercise.id,
         rank: i + 1,
         default_sets: count,
+        ignore_rest_timer: i === 2,
       };
       return id;
     });
@@ -202,6 +239,12 @@ describe("workout journal", () => {
       template[0],
     ]);
     expect(updated.map((e) => e.default_sets)).toEqual([null, 2, null, null]);
+    expect(updated.map((e) => e.ignore_rest_timer)).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
     expect(s.data.routine_entries[template[3]]).toBeUndefined();
     saveWorkoutRoutine(s, workoutId, choice);
     expect(entries(s.data, routineId)).toEqual(updated);
@@ -217,6 +260,7 @@ describe("workout journal", () => {
       exercise_id: exercise.id,
       rank: 7,
       default_sets: 1,
+      ignore_rest_timer: null,
     };
     const workoutId = start(s, null, 1);
     s.data.workouts[workoutId].routine_id = routineId;
@@ -242,6 +286,7 @@ describe("workout journal", () => {
         exercise_id: exercise.id,
         rank: 7,
         default_sets: null,
+        ignore_rest_timer: false,
       },
     ]);
     expect(sets(s.data, occ)[0]).toMatchObject({ set_number: 3, amount: 8 });
@@ -333,6 +378,7 @@ it("preserves workouts started offline when the routine is deleted on another de
     exercise_id: exercise.id,
     rank: 1,
     default_sets: null,
+    ignore_rest_timer: false,
   };
   const base = structuredClone(s.data);
   const remote = structuredClone(base);

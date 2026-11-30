@@ -29,6 +29,7 @@ export function seedDemo(s: SessionData) {
         exercise_id: exercises[idx].id,
         rank: i + 1,
         default_sets: null,
+        ignore_rest_timer: false,
       };
     });
     return id;

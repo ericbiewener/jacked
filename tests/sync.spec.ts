@@ -236,7 +236,11 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await expect
       .poll(async () => Object.keys((await read()).completed_sets).length)
       .toBe(2);
-    expect(Object.keys((await read()).occurrences)).toHaveLength(2);
+    const syncedOccurrences = Object.values((await read()).occurrences);
+    expect(syncedOccurrences).toHaveLength(2);
+    expect(
+      syncedOccurrences.find((row) => row.id !== o)?.ignore_rest_timer,
+    ).toBe(true);
     // Delete the second session offline and check the entire persisted journal after reconnect.
     await first.ctx.setOffline(true);
     await nav.getByRole("button", { name: "Saved", exact: true }).click();
@@ -270,6 +274,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
         routine_id: routine.id,
         exercise_id: e.id,
         default_sets: null,
+        ignore_rest_timer: true,
       }),
     ]);
 

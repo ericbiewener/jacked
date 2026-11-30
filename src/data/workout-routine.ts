@@ -59,6 +59,7 @@ export function saveWorkoutRoutine(
       id: source?.id ?? v5(o.id, routineId),
       routine_id: routineId,
       exercise_id: o.exercise_id,
+      ignore_rest_timer: o.ignore_rest_timer ?? false,
       rank: i + 1,
       default_sets: null,
     };

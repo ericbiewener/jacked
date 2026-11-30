@@ -148,6 +148,7 @@ export type Database = {
           default_sets: number | null;
           exercise_id: string;
           id: string;
+          ignore_rest_timer: boolean | null;
           rank: number;
           user_id: string;
           workout_id: string;
@@ -157,6 +158,7 @@ export type Database = {
           default_sets?: number | null;
           exercise_id: string;
           id: string;
+          ignore_rest_timer?: boolean | null;
           rank: number;
           user_id: string;
           workout_id: string;
@@ -165,6 +167,7 @@ export type Database = {
           default_sets?: number | null;
           exercise_id?: string;
           id?: string;
+          ignore_rest_timer?: boolean | null;
           rank?: number;
           user_id?: string;
           workout_id?: string;
@@ -191,6 +194,7 @@ export type Database = {
           default_sets: number | null;
           exercise_id: string;
           id: string;
+          ignore_rest_timer: boolean | null;
           rank: number;
           routine_id: string;
           user_id: string;
@@ -200,6 +204,7 @@ export type Database = {
           default_sets?: number | null;
           exercise_id: string;
           id: string;
+          ignore_rest_timer?: boolean | null;
           rank: number;
           routine_id: string;
           user_id: string;
@@ -208,6 +213,7 @@ export type Database = {
           default_sets?: number | null;
           exercise_id?: string;
           id?: string;
+          ignore_rest_timer?: boolean | null;
           rank?: number;
           routine_id?: string;
           user_id?: string;

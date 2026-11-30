@@ -235,7 +235,10 @@ export function append(
   e: Exercise,
   quick: boolean,
   now: number,
-  id: string = ids(),
+  {
+    id = ids(),
+    ignoreRestTimer = quick,
+  }: { id?: string; ignoreRestTimer?: boolean } = {},
 ) {
   if (!s.local.active || e.archived)
     throw Error("Choose an available exercise during a workout.");
@@ -244,6 +247,7 @@ export function append(
     id,
     workout_id: s.local.active,
     exercise_id: e.id,
+    ignore_rest_timer: ignoreRestTimer,
     rank: (order.at(-1)?.rank ?? 0) + 1,
     default_sets: null,
   };
@@ -263,7 +267,11 @@ export function start(s: SessionData, routine: string | null, now: number) {
   resume(s, id, now);
   for (const entry of routine ? entries(s.data, routine) : []) {
     const e = s.data.exercises[entry.exercise_id];
-    if (!e.archived) append(s, e, false, now, v5(entry.id, id));
+    if (!e.archived)
+      append(s, e, false, now, {
+        id: v5(entry.id, id),
+        ignoreRestTimer: entry.ignore_rest_timer ?? false,
+      });
   }
   return id;
 }
@@ -294,7 +302,7 @@ export function addSetRow(s: SessionData, occ: string) {
 }
 export interface Completion {
   record: SetRecord;
-  deadline: number;
+  deadline: number | null;
 }
 export function prepareCompletion(
   s: SessionData,
@@ -342,14 +350,17 @@ export function prepareCompletion(
   };
   const seconds =
     s.data.exercises[o.exercise_id].rest_seconds ?? prefs(s).rest_seconds;
-  return { record, deadline: now + seconds * 1000 };
+  return {
+    record,
+    deadline: o.ignore_rest_timer ? null : now + seconds * 1000,
+  };
 }
 export function applyCompletion(s: SessionData, event: Completion) {
   const { record, deadline } = event,
     occurrence = s.data.occurrences[record.occurrence_id];
   if (!occurrence || s.data.completed_sets[record.id]) return;
   s.data.completed_sets[record.id] = record;
-  if (s.local.active === occurrence.workout_id)
+  if (deadline !== null && s.local.active === occurrence.workout_id)
     s.local.timer = { set: record.id, end: deadline, alerted: false };
 }
 export function complete(

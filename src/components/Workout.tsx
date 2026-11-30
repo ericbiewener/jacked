@@ -271,6 +271,16 @@ function ExerciseCard({
           label={`Options for ${e.name}`}
           items={[
             { text: "Notes and history", action: () => detail(e.id) },
+            {
+              text: o.ignore_rest_timer
+                ? "Use rest timer"
+                : "Ignore rest timer",
+              action: () =>
+                run((f) => {
+                  const current = f.data.occurrences[o.id];
+                  if (current) current.ignore_rest_timer = !o.ignore_rest_timer;
+                }),
+            },
             { text: "Move up", action: () => shift(-1), disabled: index === 0 },
             {
               text: "Move down",
@@ -558,10 +568,12 @@ export function WorkoutView() {
           title="Quick Add"
           quick
           onClose={() => setPick(false)}
-          onPick={async (e) => {
+          onPick={async (e, ignoreRestTimer) => {
             if (
               await run((f) => {
-                append(f, f.data.exercises[e.id], true, Date.now());
+                append(f, f.data.exercises[e.id], true, Date.now(), {
+                  ignoreRestTimer,
+                });
               })
             )
               setPick(false);

@@ -1,5 +1,55 @@
 import { expect, test } from "@playwright/test";
 
+test("routine entries and Quick Add control the rest timer independently", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the local demo" }).click();
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await nav.getByRole("button", { name: "Routines" }).click();
+  await page.getByLabel("Manage Upper body").click();
+  await page.getByRole("menuitem", { name: "Edit routine" }).click();
+  const benchEntry = page.getByRole("group", {
+    name: "Exercise 1: Barbell bench press",
+  });
+  const ignore = benchEntry.getByRole("checkbox", {
+    name: "Ignore rest timer",
+  });
+  await expect(ignore).not.toBeChecked();
+  await ignore.check();
+  await page.getByRole("button", { name: "Save routine" }).click();
+  await nav.getByRole("button", { name: "Workout", exact: true }).click();
+  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  const bench = page.locator(".exercise-card").first();
+  const timer = page.getByRole("complementary", { name: "Rest timer" });
+  await bench.getByLabel("Complete set 1").click();
+  await expect(bench.locator(".logged")).toHaveCount(1);
+  await expect(timer).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Quick Add" }).click();
+  const picker = page.getByRole("dialog", { name: "Quick Add" });
+  const quickIgnore = picker.getByRole("checkbox", {
+    name: "Ignore rest timer",
+  });
+  await expect(quickIgnore).toBeChecked();
+  await quickIgnore.uncheck();
+  await picker.getByRole("button", { name: /Barbell bench press/ }).click();
+  const added = page.locator(".exercise-card").last();
+  await added.getByLabel("Complete set 1").click();
+  await expect(timer).toBeVisible();
+  await timer.getByRole("button", { name: "Skip" }).click();
+  await added.getByLabel("Options for Barbell bench press").click();
+  await page.getByRole("menuitem", { name: "Ignore rest timer" }).click();
+  await added.getByLabel("Options for Barbell bench press").click();
+  await expect(
+    page.getByRole("menuitem", { name: "Use rest timer" }),
+  ).toBeVisible();
+  await page.reload();
+  await added.getByLabel("Complete set 2").click();
+  await expect(added.locator(".logged")).toHaveCount(2);
+  await expect(timer).toHaveCount(0);
+});
+
 test("finishing can update the source routine or leave it as it was", async ({
   page,
 }) => {
@@ -172,6 +222,11 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
   await page.getByRole("button", { name: "New routine" }).click();
   await page.getByLabel("Routine name").fill("Core");
   await page.getByText("Add exercise", { exact: true }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Add to routine" })
+      .getByRole("checkbox", { name: "Ignore rest timer" }),
+  ).not.toBeChecked();
   await page.getByRole("button", { name: /Side plank/ }).click();
   await page.getByText("Add exercise", { exact: true }).click();
   await page.getByRole("button", { name: /Back squat/ }).click();
