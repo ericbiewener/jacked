@@ -27,6 +27,10 @@ In Google Auth Platform, create a Web application OAuth client. Set the authoriz
 
 For a manual production deployment, run **Deploy to Cloudflare** on `main` with `backup_only` cleared. The workflow checks migration history and deploys the installable app through the `cf` CLI using [cloudflare.config.ts](cloudflare.config.ts). When using a different Supabase project, override both browser variables for that build.
 
+### Shared Fuel backend
+
+The Fuel nutrition diary uses this project's Google Auth provider and the separate `fuel` Postgres schema. Expose `fuel` alongside `public` and `graphql_public` in the Data API, and add `https://fuel.ebiewener.workers.dev` to Auth's redirect allowlist. Jacked keeps its own Site URL. Fuel's migrations and database backups run through this repository's protected workflow.
+
 ## Persistence
 
 - IndexedDB keeps an acknowledged server snapshot, local edits and device-only workout state under each account ID. A small synchronous receipt protects a set tapped immediately before reload. The receipt is cleared after the IndexedDB transaction commits.

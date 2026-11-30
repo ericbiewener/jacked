@@ -1,6 +1,6 @@
 {
   "project_id": "jacked",
-  "api": { "enabled": true, "port": 54321, "schemas": ["public", "graphql_public"] },
+  "api": { "enabled": true, "port": 54321, "schemas": ["public", "graphql_public", "fuel"] },
   "db": { "port": 54322, "major_version": 17 },
   "auth": {
     "enabled": true,

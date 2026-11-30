@@ -61,3 +61,28 @@ BEGIN
     THEN RAISE EXCEPTION 'A non-Google session can read restored mood entries'; END IF;
   RESET ROLE;
 END $$;
+
+-- Snapshots taken before Fuel joined this project have no nutrition schema.
+DO $$
+DECLARE
+  owner_a uuid := gen_random_uuid();
+  owner_b uuid := gen_random_uuid();
+BEGIN
+  IF to_regclass('fuel.diary_records') IS NULL THEN
+    IF EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version = '202611300004')
+      THEN RAISE EXCEPTION 'The migrated Fuel schema is missing from the restore'; END IF;
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT FROM fuel.diary_records r LEFT JOIN auth.users u ON u.id = r.owner_id WHERE u.id IS NULL)
+    THEN RAISE EXCEPTION 'A restored food diary has no owner'; END IF;
+  INSERT INTO auth.users(id) VALUES (owner_a),(owner_b);
+  INSERT INTO fuel.diary_records(owner_id,id,mutation_id) VALUES (owner_b,'restore-test',gen_random_uuid());
+  PERFORM set_config('request.jwt.claim.sub',owner_a::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',owner_a,'app_metadata',
+    jsonb_build_object('provider','google'),'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
+  SET LOCAL ROLE authenticated;
+  PERFORM fuel.save_diary_record(owner_a,'restore-test',NULL,0,gen_random_uuid());
+  IF (SELECT count(*) FROM fuel.diary_records) <> 1 OR EXISTS (SELECT FROM fuel.diary_records WHERE owner_id <> owner_a)
+    THEN RAISE EXCEPTION 'Restored food diary ownership check failed'; END IF;
+  RESET ROLE;
+END $$;
