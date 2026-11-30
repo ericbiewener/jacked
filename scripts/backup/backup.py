@@ -142,8 +142,11 @@ def workflow_snapshot(commit):
 def query(db, sql):
     if isinstance(db, BackupReader):
         return db.query(sql)
-    raw = command(["supabase", "db", "query", "--read-only", "--output", "json", *db, sql])
-    return json.loads(raw)["rows"]
+    raw = command(["supabase", "db", "query", "--read-only", "--agent=no", "--output", "json", *db, sql])
+    rows = json.loads(raw)
+    if not isinstance(rows, list):
+        raise ValueError("Unexpected Supabase query response")
+    return rows
 
 
 def versions(db):

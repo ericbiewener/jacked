@@ -21,6 +21,8 @@ The database client verifies the server certificate and hostname for every produ
 
 The backup login needs catalog access and read access to all dumped rows across owners, including Auth, Storage, sequences, and migration history. Tables with row-level security require a login that can read across those policies. The dump runs as that login throughout. Keep database write grants and membership in the `postgres` role out of the backup credential. The separate migration job receives the write credential only after a verified backup.
 
+The pinned `cf` CLI uploads through Cloudflare's REST API. Its write permission is account-wide for R2. Scope the token to the Jacked Cloudflare account and keep it in `production-backup`. Cloudflare's bucket-specific **Object Read & Write** tokens are for the S3-compatible API. [Cloudflare R2 token permissions](https://developers.cloudflare.com/r2/api/tokens/)
+
 The backup checks for a bucket-wide R2 lock of at least 30 days. The bucket's lifecycle rule expires objects under `snapshots/` after 31 days. Each snapshot includes its own encrypted image objects so its recovery window is independent of earlier snapshots. [Cloudflare bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
 
 ## Run a backup
