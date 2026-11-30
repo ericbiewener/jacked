@@ -1,10 +1,10 @@
-import { ArrowDown, ArrowUp, Layers, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Play, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { type Entry, entries, ids, move, type Routine } from "../data/model";
 import { Empty, IgnoreRestTimer, Menu, Modal, Picker, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
 
-function RoutineEditor({
+export function RoutineEditor({
   routine,
   onClose,
 }: {
@@ -162,7 +162,7 @@ function RoutineEditor({
 export function Routines() {
   const { s, run, ask } = useUI(),
     actions = useWorkoutActions(),
-    [edit, setEdit] = useState<Routine | true | null>(null);
+    [edit, setEdit] = useState<Routine | null>(null);
   async function duplicate(r: Routine) {
     await run((f) => {
       const id = ids();
@@ -199,24 +199,13 @@ export function Routines() {
   );
   return (
     <>
-      <div className="section-head">
-        <h2>Your routines</h2>
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => setEdit(true)}
-        >
-          <Plus />
-          New routine
-        </button>
-      </div>
       <div className="routine-grid">
         {list.map((r) => {
           const es = entries(s.data, r.id);
           return (
             <article className="routine-card" key={r.id}>
               <div className="split">
-                <Layers className="accent" />
+                <h2>{r.name}</h2>
                 <Menu
                   label={`Manage ${r.name}`}
                   items={[
@@ -229,7 +218,6 @@ export function Routines() {
                   ]}
                 />
               </div>
-              <h3>{r.name}</h3>
               <small>{es.length} exercises</small>
               <div className="routine-names">
                 {es
@@ -259,12 +247,7 @@ export function Routines() {
         <Plus />
         Start empty workout
       </button>
-      {edit && (
-        <RoutineEditor
-          routine={edit === true ? undefined : edit}
-          onClose={() => setEdit(null)}
-        />
-      )}
+      {edit && <RoutineEditor routine={edit} onClose={() => setEdit(null)} />}
     </>
   );
 }

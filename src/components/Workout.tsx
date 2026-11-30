@@ -394,7 +394,8 @@ export function Saved({ compact = false }: { compact?: boolean }) {
         <SearchBox
           value={q}
           onChange={setQ}
-          placeholder="Search saved workouts"
+          placeholder="Search"
+          label="Search saved workouts"
         />
       )}
       <div className="panel saved">
@@ -419,22 +420,16 @@ export function Saved({ compact = false }: { compact?: boolean }) {
                   {clock(elapsed(s.data, w.id, now))}
                 </small>
               </div>
-              <button
-                type="button"
-                className="btn small"
-                onClick={() => actions.resume(w.id)}
-              >
-                Resume
-              </button>
-              <button
-                type="button"
-                className="icon"
-                aria-label={`Delete workout “${w.name}” from ${dateLabel(w.started_at)} at ${timeLabel(w.started_at)}`}
-                title="Delete workout"
-                onClick={() => actions.delete(w)}
-              >
-                <Trash2 />
-              </button>
+              <Menu
+                label={`Options for “${w.name}” from ${dateLabel(w.started_at)} at ${timeLabel(w.started_at)}`}
+                items={[
+                  { text: "Resume", action: () => actions.resume(w.id) },
+                  {
+                    text: "Delete workout",
+                    action: () => void actions.delete(w),
+                  },
+                ]}
+              />
             </div>
           );
         })}
@@ -460,17 +455,6 @@ export function WorkoutView() {
   if (!w)
     return (
       <>
-        <section className="start-hero">
-          <h2>Start a workout</h2>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => actions.start(null)}
-          >
-            <Plus />
-            Empty workout
-          </button>
-        </section>
         <div className="section-head">
           <h2>
             <Layers />
@@ -534,20 +518,11 @@ export function WorkoutView() {
   return (
     <>
       <div className="active-head">
-        <div>
-          <h2>{w.name}</h2>
-          <div className="inline">
-            <Clock3 size={16} />
-            {clock(elapsed(s.data, w.id, now))} elapsed
-          </div>
-        </div>
-        <Menu
-          label="Workout options"
-          items={[
-            { text: "Finish workout", action: () => void actions.finish() },
-            { text: "Delete workout", action: () => void actions.delete(w) },
-          ]}
-        />
+        <h2>{w.name}</h2>
+        <span className="inline" role="timer" aria-label="Elapsed time">
+          <Clock3 size={16} aria-hidden="true" />
+          {clock(elapsed(s.data, w.id, now))} elapsed
+        </span>
       </div>
       {visible.map((o, i) => (
         <ExerciseCard key={o.id} o={o} index={i} total={visible.length} />
@@ -555,14 +530,28 @@ export function WorkoutView() {
       {!visible.length && (
         <Empty>Quick Add an exercise to start logging sets.</Empty>
       )}
-      <button
-        type="button"
-        className="btn primary quick"
-        onClick={() => setPick(true)}
-      >
-        <Plus />
-        Quick Add
-      </button>
+      <div className="actions workout-actions">
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setPick(true)}
+        >
+          <Plus />
+          Quick Add
+        </button>
+        <button type="button" className="btn" onClick={actions.finish}>
+          <Check />
+          Finish Workout
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void actions.delete(w)}
+        >
+          <Trash2 />
+          Delete Workout
+        </button>
+      </div>
       {pick && (
         <Picker
           title="Quick Add"

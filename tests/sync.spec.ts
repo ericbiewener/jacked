@@ -56,6 +56,16 @@ test("private Data API and two offline devices reconcile records and conflicts",
     if (error || !data.session) throw error;
     return { client, session: data.session };
   }
+  async function checkSynced(page: Page) {
+    await page
+      .getByRole("navigation", { name: "Mobile navigation" })
+      .getByRole("button", { name: "Settings" })
+      .click();
+    await expect(
+      page.getByRole("main").getByRole("heading").first(),
+    ).toHaveText("Account & sync");
+    await expect(page.getByRole("status")).toHaveText("Synced");
+  }
   async function device(session: Session) {
     const ctx = await browser.newContext({
       viewport: { width: 393, height: 851 },
@@ -70,9 +80,10 @@ test("private Data API and two offline devices reconcile records and conflicts",
     }, session);
     const page = await ctx.newPage();
     await page.goto("/");
+    await checkSynced(page);
     await expect(
-      page.getByRole("button", { name: "Synced", exact: true }),
-    ).toBeVisible();
+      page.getByRole("banner").getByRole("button", { name: "Synced" }),
+    ).toHaveCount(0);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     return { page, ctx };
   }
@@ -174,10 +185,9 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .toBe(8);
     expect(await weight()).toBe("105");
     await first.page.reload();
-    await expect(
-      first.page.getByRole("button", { name: "Synced", exact: true }),
-    ).toBeVisible();
+    await checkSynced(first.page);
     await first.ctx.setOffline(true);
+    await expect(first.page.getByRole("status")).toContainText("Offline");
     await second.ctx.setOffline(true);
     await edit(first.page, "Weight (lb)", "110");
     await edit(second.page, "Weight (lb)", "115");
@@ -185,7 +195,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await expect.poll(weight).toBe("110");
     await second.ctx.setOffline(false);
     await second.page
-      .getByRole("button", { name: "Review sync conflicts" })
+      .getByRole("button", { name: "Resolve conflicting changes in Settings." })
       .click();
     await second.page.getByRole("button", { name: /This device/ }).click();
     await expect.poll(weight).toBe("115");
@@ -194,7 +204,10 @@ test("private Data API and two offline devices reconcile records and conflicts",
       name: "Mobile navigation",
     });
     await nav.getByRole("button", { name: "Workout", exact: true }).click();
-    await first.page.getByRole("button", { name: "Empty workout" }).click();
+    await first.page
+      .getByRole("banner")
+      .getByRole("button", { name: "Start empty workout" })
+      .click();
     await first.page.getByRole("button", { name: "Quick Add" }).click();
     await first.page.getByRole("button", { name: /Test press/ }).click();
     const heading = first.page.locator(".exercise-name");
@@ -215,8 +228,9 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await first.page.reload();
     await expect(heading.locator("small")).toHaveText("Neutral grip");
     await expect(first.page.locator(".logged")).toHaveCount(1);
-    await first.page.getByLabel("Workout options").click();
-    await first.page.getByRole("menuitem", { name: "Finish workout" }).click();
+    await first.page
+      .getByRole("button", { name: "Finish Workout", exact: true })
+      .click();
     const finish = first.page.getByRole("dialog", { name: "Finish workout?" });
     await finish
       .getByRole("checkbox", { name: /Save this workout as a new routine/ })
@@ -247,8 +261,9 @@ test("private Data API and two offline devices reconcile records and conflicts",
     const saved = first.page.locator(".saved-item");
     await saved
       .first()
-      .getByRole("button", { name: /Delete workout/ })
+      .getByRole("button", { name: /Options for/ })
       .click();
+    await first.page.getByRole("menuitem", { name: "Delete workout" }).click();
     await first.page
       .getByRole("dialog", { name: "Delete workout?" })
       .getByRole("button", { name: "Delete workout", exact: true })
@@ -279,7 +294,8 @@ test("private Data API and two offline devices reconcile records and conflicts",
     ]);
 
     // A phone can report online while its expired session is still refreshing.
-    await saved.getByRole("button", { name: "Resume" }).click();
+    await saved.getByRole("button", { name: /Options for/ }).click();
+    await first.page.getByRole("menuitem", { name: "Resume" }).click();
     await expect(first.page.locator(".logged")).toHaveCount(1);
     await first.page.getByRole("button", { name: "Add set" }).click();
     await first.page.getByLabel("Set 2 weight in lb").fill("72");
@@ -313,9 +329,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
     } finally {
       releaseRefresh();
     }
-    await expect(
-      first.page.getByRole("button", { name: "Synced", exact: true }),
-    ).toBeVisible();
+    await checkSynced(first.page);
     await expect
       .poll(async () => sets(await read(), o).map((r) => r.amount))
       .toEqual([8, 7]);
