@@ -158,7 +158,7 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
   await page.getByText("Explore the local demo").click();
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
   await nav.getByRole("button", { name: "Exercises" }).click();
-  await page.getByText("New exercise", { exact: true }).click();
+  await page.getByRole("button", { name: "New exercise" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Side plank");
   await page.getByLabel("Subtitle").fill("  Elbow under shoulder  ");
   const tracking = page.getByRole("group", { name: "Tracking type" });

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import type { Account } from "./App";
-import { Brand } from "./components/Brand";
+import { BrandMark } from "./components/Brand";
 import { type FinishPrompt, FinishWorkout } from "./components/FinishWorkout";
 import { ExerciseDetail, Library } from "./components/Library";
 import { Routines } from "./components/Routines";
@@ -208,7 +208,10 @@ export default function Journal({
     >
       <div className="layout">
         <header className="app-header">
-          <Brand />
+          <h1 className="brand">
+            <BrandMark />
+            {page === "Workout" ? "Workout log" : page}
+          </h1>
           <nav className="desktop-nav" aria-label="Main navigation">
             {tabs.map((t) => (
               <button
@@ -222,22 +225,21 @@ export default function Journal({
               </button>
             ))}
           </nav>
-          <button
-            type="button"
-            className="status"
-            onClick={() => nav("Settings")}
-          >
-            <StatusIcon size={16} />
-            {status}
-          </button>
-        </header>
-        <main className="main">
-          <div className="page-heading">
-            <h1>{page === "Workout" ? "Workout log" : page}</h1>
+          <div className="header-account">
+            <button
+              type="button"
+              className="status"
+              onClick={() => nav("Settings")}
+            >
+              <StatusIcon size={16} />
+              {status}
+            </button>
             <span className="journal-account">
               {account.demo ? "Demo journal" : account.label}
             </span>
           </div>
+        </header>
+        <main className="main">
           {(s.conflicts.length > 0 || store.message) && page !== "Settings" && (
             <button
               type="button"

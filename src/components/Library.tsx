@@ -265,19 +265,17 @@ export function Library() {
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <>
-      <div className="section-head">
-        <h2>Exercise library</h2>
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => setCreate(true)}
-        >
-          <Plus />
-          New exercise
-        </button>
-      </div>
       <div className="filters">
         <SearchBox value={q} onChange={setQ} placeholder="Search exercises" />
+        <button
+          type="button"
+          className="btn primary icon"
+          aria-label="New exercise"
+          title="New exercise"
+          onClick={() => setCreate(true)}
+        >
+          <Plus aria-hidden="true" />
+        </button>
         <div className="seg">
           <button
             type="button"
