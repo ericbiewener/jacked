@@ -32,3 +32,32 @@ BEGIN
     THEN RAISE EXCEPTION 'Restored journal ownership check failed'; END IF;
   RESET ROLE;
 END $$;
+
+-- Older snapshots predate Felt. Verify its data and policies once its migration exists.
+DO $$
+DECLARE
+  owner_a uuid := gen_random_uuid();
+  owner_b uuid := gen_random_uuid();
+BEGIN
+  IF NOT EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version = '202611300003') THEN RETURN; END IF;
+  IF EXISTS (
+    SELECT FROM public.mood_entries m LEFT JOIN auth.users u ON u.id = m.user_id
+    WHERE u.id IS NULL OR m.mood NOT BETWEEN 1 AND 9
+  ) THEN RAISE EXCEPTION 'A restored mood entry has an invalid owner or score'; END IF;
+
+  INSERT INTO auth.users (id) VALUES (owner_a), (owner_b);
+  INSERT INTO public.mood_entries (user_id, entry_date, mood)
+    VALUES (owner_a, '2026-01-02', 7), (owner_b, '2026-01-02', 5);
+  PERFORM set_config('request.jwt.claim.sub', owner_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', owner_a, 'app_metadata',
+    jsonb_build_object('provider', 'google'), 'amr', '[{"method":"oauth"}]'::jsonb)::text, true);
+  SET LOCAL ROLE authenticated;
+  IF (SELECT count(*) FROM public.mood_entries) <> 1
+    OR NOT EXISTS (SELECT FROM public.mood_entries WHERE user_id = owner_a AND mood = 7)
+    THEN RAISE EXCEPTION 'Restored mood entry ownership check failed'; END IF;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', owner_a, 'app_metadata',
+    jsonb_build_object('provider', 'email'), 'amr', '[{"method":"password"}]'::jsonb)::text, true);
+  IF EXISTS (SELECT FROM public.mood_entries)
+    THEN RAISE EXCEPTION 'A non-Google session can read restored mood entries'; END IF;
+  RESET ROLE;
+END $$;

@@ -19,6 +19,8 @@ For a local backend, put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 ## Production setup
 
+The Supabase project also serves [Felt](https://github.com/ericbiewener/felt). Felt uses the same Google provider, its own allowed redirect origin, and separate mood entries protected by owner and Google-session policies. This repository owns the shared database migration history and backups.
+
 The tracked `.env.production` contains the browser publishable key and API URL. The database migrations create owner-scoped tables, the private image bucket, and the transactional journal API. Submit production changes as reviewed SQL in `supabase/migrations/`. GitHub Actions applies them after verifying the backup. For environment setup, a manual backup, and recovery, see [Database backups](DATABASE-BACKUPS.md).
 
 In Google Auth Platform, create a Web application OAuth client. Set the authorized JavaScript origin to `https://jacked.ebiewener.workers.dev` and the authorized redirect URI to `https://dxrhdbgltwzdpzfugkxw.supabase.co/auth/v1/callback`. Enable Google in Supabase Auth and store the client ID and secret there. The Supabase Site URL is the Cloudflare origin. A Google consent screen in testing requires the signing-in account to be a test user. [Supabase Google sign-in guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
