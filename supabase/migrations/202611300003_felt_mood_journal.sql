@@ -51,7 +51,14 @@ $$;
 revoke all on function public.save_mood_entries(uuid, jsonb) from public, anon;
 grant execute on function public.save_mood_entries(uuid, jsonb) to authenticated;
 
--- Supabase signs provider metadata and the authentication-method claim.
-create policy google_sign_in on public.mood_entries as restrictive to authenticated
-  using ((select auth.jwt()) -> 'app_metadata' ->> 'provider' = 'google'
-    and (select auth.jwt()) -> 'amr' @> '[{"method":"oauth"}]'::jsonb);
+-- A shared Auth user may have originally registered with email, then linked Google.
+-- The OAuth method distinguishes Google sign-in from a password or an email link.
+create policy google_sign_in on public.mood_entries as restrictive to authenticated using (
+  not ((select auth.jwt()) @> '{"is_anonymous":true}'::jsonb)
+  and coalesce((select auth.jwt()) #> '{app_metadata,providers}',
+               jsonb_build_array((select auth.jwt()) #>> '{app_metadata,provider}')) ? 'google'
+  and coalesce((select auth.jwt()) #> '{app_metadata,providers}',
+               jsonb_build_array((select auth.jwt()) #>> '{app_metadata,provider}')) <@ '["email","phone","google"]'::jsonb
+  and ((select auth.jwt()) -> 'amr' @> '[{"method":"oauth"}]'::jsonb
+       or (select auth.jwt()) -> 'amr' ? 'oauth')
+);
