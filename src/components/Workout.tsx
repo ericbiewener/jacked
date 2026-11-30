@@ -1,7 +1,6 @@
 import {
   Check,
   Clock3,
-  Dumbbell,
   History,
   Layers,
   Play,
@@ -516,10 +515,6 @@ export function WorkoutView() {
         <div className="workout-overview">
           <WeeklyActivity />
           <section className="start-hero">
-            <div className="hero-label">
-              <Dumbbell size={18} />
-              Freestyle
-            </div>
             <h2>Start a workout</h2>
             <button
               type="button"
