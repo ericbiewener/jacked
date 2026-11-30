@@ -97,6 +97,11 @@ def main():
         work = Path(tmp)
         migrations = work / "supabase/migrations"
         migrations.mkdir(parents=True)
+        # This Auth release adds COPY columns that the CLI's default restore schema lacks.
+        pins = work / "supabase/.temp"
+        pins.mkdir()
+        (pins / "gotrue-version").write_text("v2.199.0")
+        (pins / "storage-version").write_text("v1.100.0")
         config = {"project_id": project, "db": {"major_version": 17, "port": 55491},
                   "api": {"port": 55490}, "studio": {"enabled": False}, "local_smtp": {"enabled": False}}
         (work / "supabase/config.jsonc").write_text(json.dumps(config))
