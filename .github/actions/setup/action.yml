@@ -1,0 +1,12 @@
+name: Install project tools
+description: Install the pinned Node and pnpm versions and project dependencies
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version-file: .nvmrc
+    - shell: bash
+      run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+    - shell: bash
+      run: pnpm install --frozen-lockfile

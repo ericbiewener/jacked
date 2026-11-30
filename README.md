@@ -2,7 +2,7 @@
 
 Jacked is a mobile-first strength training journal built with React, Radix Primitives, Supabase and Cloudflare Workers static assets. The installed app can record a workout offline after its first online visit. The sign-in screen also offers a disposable local demo with sample routines and history.
 
-**Production** is hosted at [jacked.ebiewener.workers.dev](https://jacked.ebiewener.workers.dev). On each push to `main`, the [deployment workflow](.github/workflows/deploy.yml) runs `pnpm check`, builds the app, and publishes `dist/` with the Cloudflare CLI. GitHub Actions stores the account ID in the repository variable `CLOUDFLARE_ACCOUNT_ID` and the deployment credential in the secret `CLOUDFLARE_API_TOKEN`.
+**Production** is hosted at [jacked.ebiewener.workers.dev](https://jacked.ebiewener.workers.dev). GitHub Actions schedules a restore-tested R2 backup every day at 3:17 a.m. Pacific. On each push to `main`, it checks and builds the app. When database migrations are pending, it first creates an encrypted R2 backup and tests recovery, then applies the migrations. A successful workflow publishes `dist/` with the Cloudflare CLI. See the [deployment workflow](.github/workflows/deploy.yml).
 
 ## Development
 
@@ -19,25 +19,11 @@ For a local backend, put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 ## Production setup
 
-The tracked `.env.production` contains the browser publishable key and API URL. The database migration creates owner-scoped tables, the private image bucket, and the transactional journal API. Apply outstanding migrations to the intended project with the pinned CLI.
-
-```sh
-pnpm exec supabase login
-pnpm exec supabase link --project-ref dxrhdbgltwzdpzfugkxw
-pnpm exec supabase db push --remote --dry-run
-pnpm exec supabase db push --remote
-```
+The tracked `.env.production` contains the browser publishable key and API URL. The database migrations create owner-scoped tables, the private image bucket, and the transactional journal API. Submit production changes as reviewed SQL in `supabase/migrations/`. GitHub Actions applies them after verifying the backup. For environment setup, a manual backup, and recovery, see [Database backups](DATABASE-BACKUPS.md).
 
 In Google Auth Platform, create a Web application OAuth client. Set the authorized JavaScript origin to `https://jacked.ebiewener.workers.dev` and the authorized redirect URI to `https://dxrhdbgltwzdpzfugkxw.supabase.co/auth/v1/callback`. Enable Google in Supabase Auth and store the client ID and secret there. The Supabase Site URL is the Cloudflare origin. A Google consent screen in testing requires the signing-in account to be a test user. [Supabase Google sign-in guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
 
-For a manual deployment from a local checkout, run
-
-```sh
-pnpm check
-pnpm deploy
-```
-
-The deploy script builds the installable app and uploads `dist/` through the `cf` CLI using [cloudflare.config.ts](cloudflare.config.ts). When using a different Supabase project, override both browser variables for that build.
+For a manual production deployment, run **Deploy to Cloudflare** on `main` with `backup_only` cleared. The workflow checks migration history and deploys the installable app through the `cf` CLI using [cloudflare.config.ts](cloudflare.config.ts). When using a different Supabase project, override both browser variables for that build.
 
 ## Persistence
 
