@@ -31,20 +31,22 @@ def command(args, *, stdin=None, stdout=subprocess.PIPE, data=None, env=None):
     child = dict(os.environ if env is None else env)
     for key in ("BACKUP_DB_URL", "BACKUP_ENCRYPTION_KEY", "BACKUP_DB_CA_CERT"):
         child.pop(key, None)
-    if args[0] != "cf":
-        child.pop("CLOUDFLARE_API_TOKEN", None)
+    if args[:1] != ["aws"]:
+        for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+            child.pop(key, None)
+    child.pop("CLOUDFLARE_API_TOKEN", None)
     if args[:3] not in (["supabase", "storage", "cp"], ["supabase", "db", "push"], ["supabase", "db", "query"]):
         child.pop("SUPABASE_ACCESS_TOKEN", None)
     argv = args
-    if args[0] in ("supabase", "cf"):
+    if args[0] == "supabase":
         argv = [str(ROOT / "node_modules/.bin" / args[0]), *args[1:]]
     result = subprocess.run(argv, stdin=stdin, input=data, stdout=stdout, stderr=subprocess.PIPE, env=child)
     if result.returncode:
         operation = " ".join(args[:3]) if args[0] == "supabase" else " ".join(args[:2])
         if args[:3] == ["supabase", "db", "dump"]:
             operation += " " + Path(args[-1]).name
-        if args[:2] == ["cf", "r2"]:
-            operation = " ".join(args[:4])
+        if args[:2] == ["aws", "s3api"]:
+            operation = " ".join(args[:3])
         raise RuntimeError(f"{operation} failed (exit {result.returncode})")
     return result.stdout
 
@@ -52,6 +54,17 @@ def command(args, *, stdin=None, stdout=subprocess.PIPE, data=None, env=None):
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def s3_transfer(action, name, path, endpoint, region="auto"):
+    args = ["aws", "s3api", action + "-object", "--endpoint-url", endpoint,
+            "--region", region, "--bucket", BUCKET, "--key", name]
+    if action == "put":
+        args += ["--body", str(path), "--if-none-match", "*"]
+    else:
+        args.append(str(path))
+    command(args, env=dict(os.environ, AWS_REQUEST_CHECKSUM_CALCULATION="when_required",
+                           AWS_EC2_METADATA_DISABLED="true", AWS_PAGER=""))
 
 
 def backup_target(directory):
@@ -108,10 +121,29 @@ class BackupReader:
                        "-e", "PGPASSFILE=/run/jacked-db/pgpass"]
         if network:
             self.client += ["--network", network]
+        self.assume_reader = False
+
+    def check_permissions(self):
+        rights, = self.query("""
+            SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR
+                     pg_has_role(current_user, 'postgres', 'SET') OR
+                     pg_has_role(current_user, 'pg_write_all_data', 'MEMBER') OR
+                     has_table_privilege(current_user, 'public.exercises', 'INSERT, UPDATE, DELETE, TRUNCATE')
+                     AS can_write,
+                   rolbypassrls AND pg_has_role(current_user, 'pg_read_all_data', 'USAGE') AS can_dump,
+                   pg_has_role(current_user, 'supabase_read_only_user', 'SET') AS can_assume_reader
+            FROM pg_roles WHERE rolname = current_user""")
+        if rights["can_write"]:
+            raise ValueError("The database backup requires a login without database write or admin access")
+        if not rights["can_dump"]:
+            if not rights["can_assume_reader"]:
+                raise ValueError("The database backup login needs read access to every row")
+            self.assume_reader = True
 
     def query(self, sql):
         statement = sql.strip().removesuffix(";")
-        script = f"BEGIN READ ONLY;\nSELECT coalesce(json_agg(r), '[]') FROM ({statement}) r;\nROLLBACK;"
+        role = "SET LOCAL ROLE supabase_read_only_user;" if self.assume_reader else ""
+        script = f"BEGIN READ ONLY;\n{role}\nSELECT coalesce(json_agg(r), '[]') FROM ({statement}) r;\nROLLBACK;"
         raw = command([*self.client, "--entrypoint", "psql", PG_CLIENT, "-XqAtw", "-v", "ON_ERROR_STOP=1"],
                       data=script.encode())
         return json.loads(raw)
@@ -124,10 +156,11 @@ class BackupReader:
         role = b'    --role "postgres" \\\n'
         if not marker or script.count(role) != 1:
             raise ValueError("Unexpected Supabase dump template. Review the pinned CLI")
-        # Keep Supabase's schema/data filtering and run pg_dump as the actual backup login.
+        # A temporary CLI login may have to assume its managed read-only role.
+        run_as = role.replace(b'"postgres"', b'"supabase_read_only_user"') if self.assume_reader else b""
         with path.open("wb") as f:
             command([*self.client, "--entrypoint", "bash", PG_CLIENT, "-euo", "pipefail", "-s"],
-                    data=script.replace(role, b""), stdout=f)
+                    data=script.replace(role, run_as), stdout=f)
 
 
 def workflow_snapshot(commit):
@@ -209,11 +242,11 @@ class Archive:
                 shutil.copyfile(path, remote)
             else:
                 shutil.copyfile(remote, path)
-        elif action == "put":
-            command(["cf", "r2", "objects", "put", name, "--bucket-name", BUCKET, "--file", str(path)])
         else:
-            with path.open("wb") as f:
-                command(["cf", "r2", "objects", "get", name, "--bucket-name", BUCKET], stdout=f)
+            account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+            if not re.fullmatch(r"[0-9a-f]{32}", account):
+                raise ValueError("Invalid Cloudflare account ID")
+            s3_transfer(action, name, path, f"https://{account}.r2.cloudflarestorage.com")
 
     def roundtrip(self, name, path):
         expected = digest(path)
@@ -357,6 +390,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="jacked-backup-") as tmp:
         directory = Path(tmp)
         db = ["--workdir", str(work)] if local else backup_target(directory)
+        if not local:
+            db.check_permissions()
         before = versions(db)
         pending = plan(before)
         if args.action == "plan":
@@ -369,13 +404,6 @@ def main():
 
 def backup_snapshot(directory, db, storage, before, pending, commit, prefix, local):
     store = Archive(directory, local)
-    if not local:
-        # A protected bucket is a prerequisite for every new backup.
-        rules = json.loads(command(["cf", "r2", "buckets", "locks", "get", BUCKET]))
-        if not any(r.get("enabled") and not r.get("prefix") and
-                   (r["condition"]["type"] == "Indefinite" or r["condition"].get("maxAgeSeconds", 0) >= 2592000)
-                   for r in rules["rules"]):
-            raise ValueError("The backup bucket needs a 30-day lock covering all objects")
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dump(db, directory)
     parts, restored = archive_database(store, directory, prefix)

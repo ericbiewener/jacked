@@ -12,6 +12,24 @@ from urllib.parse import quote
 import backup
 
 
+def verify_s3(work, db):
+    settings = json.loads(backup.command(["supabase", "status", *db, "-o", "json"]))
+    bucket = backup.BUCKET
+    backup.command(["supabase", "db", "query", *db, "--yes",
+                    f"INSERT INTO storage.buckets (id, name) VALUES ('{bucket}', '{bucket}')"])
+    blob = work / "synthetic-object"
+    original = secrets.token_bytes(1024)
+    blob.write_bytes(original)
+    with patch.dict(os.environ, AWS_ACCESS_KEY_ID=settings["S3_PROTOCOL_ACCESS_KEY_ID"],
+                    AWS_SECRET_ACCESS_KEY=settings["S3_PROTOCOL_ACCESS_KEY_SECRET"]):
+        target = (settings["STORAGE_S3_URL"], settings["S3_PROTOCOL_REGION"])
+        key = "snapshots/fixture/part-0000"
+        backup.s3_transfer("put", key, blob, *target)
+        blob.unlink()
+        backup.s3_transfer("get", key, blob, *target)
+    assert blob.read_bytes() == original
+
+
 def verify_backup(work, project, storage):
     container = "supabase_db_" + project
     networks = json.loads(backup.command(["docker", "inspect", "--format",
@@ -19,13 +37,23 @@ def verify_backup(work, project, storage):
     password = secrets.token_hex(16) + ":@%\\' "
     create_role = (
         "CREATE ROLE backup_fixture LOGIN BYPASSRLS PASSWORD '" + password.replace("'", "''") + "';\n"
-        "GRANT pg_read_all_data TO backup_fixture;"
+        "GRANT pg_read_all_data TO backup_fixture;\n"
+        "CREATE ROLE cli_login_fixture LOGIN NOINHERIT PASSWORD '" + password.replace("'", "''") + "';\n"
+        "GRANT supabase_read_only_user TO cli_login_fixture;"
     )
     backup.command(["docker", "exec", "-i", container, "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
                     "-U", "supabase_admin", "-d", "postgres"], data=create_role.encode())
     network = next(iter(networks))
     reader = backup.BackupReader(work, container, 5432, "backup_fixture", password, {"sslmode": "disable"},
                                  network=network)
+    reader.check_permissions()
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        temporary = backup.BackupReader(Path(tmp), container, 5432, "cli_login_fixture", password,
+                                        {"sslmode": "disable"}, network=network)
+        temporary.check_permissions()
+        assert temporary.query("SELECT current_user AS role") == [{"role": "supabase_read_only_user"}]
+        temporary.dump(["--schema", "public", "--use-copy", "--data-only"], Path(tmp) / "test.sql")
+        assert "Fixture" in (Path(tmp) / "test.sql").read_text()
     assert (work / "connection/pgpass").stat().st_mode & 0o777 == 0o600
     rows = reader.query("SELECT current_user AS login, pg_has_role(current_user, 'postgres', 'SET') AS elevated, "
                         "system_user IS NOT NULL AS authenticated")
@@ -100,7 +128,8 @@ def main():
                 backup.migrate(db, prefix)
                 assert backup.versions(db) == initial + [receipt["versions"]]
             assert backup.query(db, "SELECT count(*) AS n FROM public.exercises") == [{"n": 1}]
-            print("Verified backup, image recovery, migration gates, and migrated journal")
+            verify_s3(work, db)
+            print("Verified backup, image recovery, migration gates, migrated journal, and S3 object transfer")
         finally:
             backup.command(["supabase", "stop", "--no-backup", "--project-id", project])
 

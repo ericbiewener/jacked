@@ -47,6 +47,18 @@ jobs:
         env:
           BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
           BACKUP_DB_CA_CERT: ${{ vars.BACKUP_DB_CA_CERT }}
+      - name: Verify the backup bucket's 30-day lock
+        if: env.RELEASE != 'true' || steps.plan.outputs.pending == 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          node_modules/.bin/cf r2 buckets locks get jacked-database-backups |
+            jq -e 'any(.rules[]; .enabled and ((.prefix // "") == "") and
+              (.condition.type == "Indefinite" or
+               (.condition.type == "Age" and .condition.maxAgeSeconds >= 2592000)))' >/dev/null
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.R2_LOCK_READ_TOKEN }}
       - name: Back up and restore-test Jacked
         id: archive
         if: env.RELEASE != 'true' || steps.plan.outputs.pending == 'true'
@@ -57,7 +69,8 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_STORAGE_TOKEN }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.R2_BACKUP_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
   migrate:
     needs: backup
