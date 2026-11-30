@@ -39,7 +39,7 @@ DECLARE
   owner_a uuid := gen_random_uuid();
   owner_b uuid := gen_random_uuid();
 BEGIN
-  IF NOT EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version = '20261130000130') THEN RETURN; END IF;
+  IF NOT EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version = '202611300003') THEN RETURN; END IF;
   IF EXISTS (
     SELECT FROM public.mood_entries m LEFT JOIN auth.users u ON u.id = m.user_id
     WHERE u.id IS NULL OR m.mood NOT BETWEEN 1 AND 9
