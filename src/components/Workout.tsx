@@ -525,9 +525,6 @@ export function WorkoutView() {
     <>
       <div className="active-head">
         <div>
-          <span className="eyebrow">
-            <span className="pulse" /> Active workout
-          </span>
           <h2>{w.name}</h2>
           <div className="inline">
             <Clock3 size={16} />

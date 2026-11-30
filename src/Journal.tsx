@@ -234,12 +234,9 @@ export default function Journal({
         <main className="main">
           <div className="page-heading">
             <h1>{page === "Workout" ? "Workout log" : page}</h1>
-            <div className="journal-account">
-              <span className="avatar" aria-hidden="true">
-                {account.demo ? "D" : account.label[0]?.toUpperCase()}
-              </span>
-              <span>{account.demo ? "Demo journal" : account.label}</span>
-            </div>
+            <span className="journal-account">
+              {account.demo ? "Demo journal" : account.label}
+            </span>
           </div>
           {(s.conflicts.length > 0 || store.message) && page !== "Settings" && (
             <button
