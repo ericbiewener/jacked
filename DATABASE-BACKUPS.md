@@ -64,7 +64,7 @@ On a push to `main`, pending migrations require a successful backup from the sam
 
 ## Recover a snapshot
 
-Use an approved recovery machine with encrypted scratch storage and a new, empty Supabase destination matching the source PostgreSQL, Auth, and Storage versions. Keep the plaintext files outside Git and public artifacts. Prepare the destination's Auth providers, project secrets, and role passwords separately. Treat an in-place production repair as a reviewed migration through the protected workflow. [Supabase CLI backup and restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
+Use an approved recovery machine with encrypted scratch storage and a new, empty Supabase destination matching the source PostgreSQL, Auth, and Storage versions. The restore test uses the Auth and Storage versions reported by the source and records them in the encrypted manifest under `service_versions`. Keep the plaintext files outside Git and public artifacts. Prepare the destination's Auth providers, project secrets, and role passwords separately. Treat an in-place production repair as a reviewed migration through the protected workflow. [Supabase CLI backup and restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
 
 1. Find the successful backup step in the Actions run. Set `MANIFEST_KEY` and `MANIFEST_SHA256` to its printed values. Configure an AWS CLI profile named `jacked-recovery` with an R2 **Object Read only** key scoped to the backup bucket, and set `CLOUDFLARE_ACCOUNT_ID` to the Jacked account ID. Start in an empty private directory. The following Bash commands use `aws`, `gpg`, `jq`, and `sha256sum`. GPG prompts for the backup passphrase.
 

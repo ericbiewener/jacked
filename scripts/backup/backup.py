@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import datetime
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -47,6 +48,10 @@ def command(args, *, stdin=None, stdout=subprocess.PIPE, data=None, env=None):
             operation += " " + Path(args[-1]).name
         if args[:2] == ["aws", "s3api"]:
             operation = " ".join(args[:3])
+        if args[:2] == ["docker", "exec"] and "psql" in args:
+            state = re.search(rb"(?:ERROR|FATAL):\s+([A-Z0-9]{5})\b", result.stderr)
+            if state:
+                operation += " (SQLSTATE " + state[1].decode() + ")"
         if args[:2] == ["docker", "run"] and "psql" in args and result.returncode == 2:
             error = result.stderr.lower()
             for message, reason in (
@@ -273,8 +278,36 @@ class Archive:
         return expected
 
 
+def restore_service_versions(storage, local):
+    if local:
+        services = json.loads(command(["supabase", "services", *storage, "--output-format", "json"]))["services"]
+        tags = {s["name"]: s["local"] for s in services}
+        auth, objects = tags["supabase/gotrue"], tags["supabase/storage-api"]
+    else:
+        # The same public version endpoints used by supabase link. Only the app's
+        # publishable key is needed. A redirect or a missing version stops the backup.
+        config = dict(line.split("=", 1) for line in (ROOT / ".env.production").read_text().splitlines()
+                      if line.startswith("VITE_") and "=" in line)
+        headers = {"apikey": config["VITE_SUPABASE_PUBLISHABLE_KEY"]}
+        def get_version(path):
+            with contextlib.closing(http.client.HTTPSConnection(f"{PROJECT}.supabase.co", timeout=20)) as connection:
+                connection.request("GET", path, headers=headers)
+                response = connection.getresponse()
+                if response.status != 200:
+                    raise ValueError(f"Supabase version check for {path} returned HTTP {response.status}")
+                return response.read(4096).decode().strip()
+        auth = json.loads(get_version("/auth/v1/health"))["version"]
+        objects = get_version("/storage/v1/version")
+    versions = {}
+    for service, tag in (("gotrue", auth), ("storage", objects)):
+        if not isinstance(tag, str) or not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", tag):
+            raise ValueError(f"Unexpected Supabase {service} version")
+        versions[service] = "v" + tag.removeprefix("v")
+    return versions
+
+
 @contextlib.contextmanager
-def scratch(directory):
+def scratch(directory, service_versions):
     # A new CLI stack provides the managed auth/storage schemas. Disconnect its network
     # before loading any backup. All subsequent access is through docker exec.
     project = "jacked-restore-" + secrets.token_hex(6)
@@ -282,6 +315,10 @@ def scratch(directory):
     config = work / "supabase/config.jsonc"
     config.parent.mkdir(parents=True)
     config.write_text(json.dumps({"project_id": project, "db": {"major_version": 17, "port": 55492}}))
+    pins = config.parent / ".temp"
+    pins.mkdir()
+    for service, version in service_versions.items():
+        (pins / f"{service}-version").write_text(version)
     container = "supabase_db_" + project
     try:
         command(["supabase", "db", "start", "--workdir", str(work)])
@@ -290,7 +327,7 @@ def scratch(directory):
             command(["docker", "network", "disconnect", network, container])
         def sql(data, *, file=False):
             args = ["docker", "exec", "-i", container, "psql", "-XqAt", "-U", "supabase_admin", "-d", "postgres",
-                    "--set", "ON_ERROR_STOP=1"]
+                    "--set", "ON_ERROR_STOP=1", "--set", "VERBOSITY=sqlstate"]
             if file:
                 with data.open("rb") as f:
                     return command(args, stdin=f, stdout=subprocess.DEVNULL)
@@ -326,9 +363,11 @@ def restore(sql, directory):
                 out.write(b"BEGIN; SET LOCAL session_replication_role = replica;\n")
                 shutil.copyfileobj(src, out)
                 out.write(b"\nCOMMIT;\n")
-            sql(wrapped, file=True)
-        else:
+            path = wrapped
+        try:
             sql(path, file=True)
+        except RuntimeError as exc:
+            raise RuntimeError(f"Restore of {name} failed: {exc}") from None
     sql("BEGIN;\n" + Path(__file__).with_name("verify.sql").read_text() + "\nROLLBACK;")
 
 
@@ -420,10 +459,11 @@ def main():
 
 def backup_snapshot(directory, db, storage, before, pending, commit, prefix, local):
     store = Archive(directory, local)
+    service_versions = restore_service_versions(storage, local)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dump(db, directory)
     parts, restored = archive_database(store, directory, prefix)
-    with scratch(directory) as sql:
+    with scratch(directory, service_versions) as sql:
         restore(sql, restored)
         recovered = sql("SELECT version FROM supabase_migrations.schema_migrations ORDER BY version").decode().splitlines()
         if recovered != before:
@@ -433,7 +473,8 @@ def backup_snapshot(directory, db, storage, before, pending, commit, prefix, loc
     if before != versions(db) or rows != query(db, IMAGE_SQL):
         raise ValueError("Source schema or image inventory changed; retry the backup")
     receipt = {"project": "local" if local else PROJECT, "commit": commit, "utc": stamp,
-               "parts": parts, "images": images, "migrations": before, "pending": pending}
+               "parts": parts, "images": images, "migrations": before, "pending": pending,
+               "service_versions": service_versions}
     plain, sealed = directory / "manifest.json", directory / "manifest.gpg"
     plain.write_text(json.dumps(receipt))
     store.crypt(plain, sealed)
