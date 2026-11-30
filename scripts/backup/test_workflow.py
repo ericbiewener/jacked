@@ -68,6 +68,9 @@ def verify_backup(work, project, storage):
         parsed = backup.backup_target(Path(tmp))
         settings = (Path(tmp) / "connection/service.conf").read_text()
         assert "sslmode=verify-full\n" in settings and password not in settings
+        assert "sslrootcert=/run/jacked-db/root.crt\n" in settings
+        assert (Path(tmp) / "connection/root.crt").read_bytes() == (
+            Path(backup.__file__).with_name("supabase-prod-ca-2021.crt").read_bytes())
         assert password not in str(parsed.client) and encoded not in str(parsed.client)
         assert (Path(tmp) / "connection/pgpass").read_text().endswith(
             password.replace("\\", "\\\\").replace(":", "\\:") + "\n")

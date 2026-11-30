@@ -47,6 +47,20 @@ def command(args, *, stdin=None, stdout=subprocess.PIPE, data=None, env=None):
             operation += " " + Path(args[-1]).name
         if args[:2] == ["aws", "s3api"]:
             operation = " ".join(args[:3])
+        if args[:2] == ["docker", "run"] and "psql" in args and result.returncode == 2:
+            error = result.stderr.lower()
+            for message, reason in (
+                (b"certificate verify failed", "PostgreSQL could not verify the server certificate. Check the Supabase CA."),
+                (b"does not match host name", "The database hostname does not match the server certificate."),
+                (b"password authentication failed", "PostgreSQL rejected the login. A temporary login may have expired."),
+                (b"tenant or user not found", "The pooler could not find the specified project or database login."),
+                (b"no password supplied", "PostgreSQL did not receive a password for this login."),
+                (b"timeout", "The connection to the database timed out."),
+                (b"could not translate host name", "The database hostname could not be resolved."),
+            ):
+                if message in error:
+                    raise RuntimeError(reason)
+            raise RuntimeError("PostgreSQL could not connect to the database.")
         raise RuntimeError(f"{operation} failed (exit {result.returncode})")
     return result.stdout
 
@@ -88,8 +102,10 @@ def backup_target(directory):
         raise ValueError("The production backup requires TLS")
     options["sslmode"] = "verify-full"
     cert = os.environ.get("BACKUP_DB_CA_CERT")
-    if options.get("sslrootcert", "system") != "system" and not cert:
+    if "sslrootcert" in options and options["sslrootcert"] != "system" and not cert:
         raise ValueError("Supply the database CA certificate in BACKUP_DB_CA_CERT")
+    if not cert and "sslrootcert" not in options:
+        cert = Path(__file__).with_name("supabase-prod-ca-2021.crt").read_text()
     options["sslrootcert"] = "/run/jacked-db/root.crt" if cert else "system"
     return BackupReader(directory, d.hostname, port or 5432, user, password, options, cert=cert)
 
