@@ -1,0 +1,407 @@
+"""Create an encrypted Jacked backup and verify recovery before releasing a migration."""
+import argparse
+import contextlib
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+PROJECT = "dxrhdbgltwzdpzfugkxw"
+BUCKET = "jacked-database-backups"
+ROOT = Path(__file__).resolve().parents[2]
+SQL_FILES = ("roles.sql", "schema.sql", "history-schema.sql", "policies.sql", "data.sql", "history-data.sql")
+IMAGE_SQL = """SELECT id, bucket_id, name, version, metadata->>'eTag' AS etag,
+  (metadata->>'size')::bigint AS size FROM storage.objects ORDER BY bucket_id, name"""
+CHUNK = 64 * 1024 * 1024
+# Supabase PostgreSQL 17.12.0.002, multi-architecture image.
+PG_CLIENT = "public.ecr.aws/supabase/postgres@sha256:0b64586fb84124b9070525a6528616594a1aa84a75d84cd4c3d43acc8de3ba92"
+
+
+def command(args, *, stdin=None, stdout=subprocess.PIPE, data=None, env=None):
+    # Keep private rows, storage names and credentials out of CI logs, including on failure.
+    child = dict(os.environ if env is None else env)
+    for key in ("BACKUP_DB_URL", "BACKUP_ENCRYPTION_KEY", "BACKUP_DB_CA_CERT"):
+        child.pop(key, None)
+    if args[0] != "cf":
+        child.pop("CLOUDFLARE_API_TOKEN", None)
+    if args[:3] not in (["supabase", "storage", "cp"], ["supabase", "db", "push"], ["supabase", "db", "query"]):
+        child.pop("SUPABASE_ACCESS_TOKEN", None)
+    argv = args
+    if args[0] in ("supabase", "cf"):
+        argv = [str(ROOT / "node_modules/.bin" / args[0]), *args[1:]]
+    result = subprocess.run(argv, stdin=stdin, input=data, stdout=stdout, stderr=subprocess.PIPE, env=child)
+    if result.returncode:
+        operation = " ".join(args[:3]) if args[0] == "supabase" else " ".join(args[:2])
+        if args[:3] == ["supabase", "db", "dump"]:
+            operation += " " + Path(args[-1]).name
+        if args[:2] == ["cf", "r2"]:
+            operation = " ".join(args[:4])
+        raise RuntimeError(f"{operation} failed (exit {result.returncode})")
+    return result.stdout
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def backup_target(directory):
+    url = os.environ.pop("BACKUP_DB_URL", "")
+    try:
+        d = urlsplit(url)
+        port = d.port
+    except ValueError:
+        raise ValueError("Invalid BACKUP_DB_URL") from None
+    direct = d.hostname == f"db.{PROJECT}.supabase.co"
+    user = unquote(d.username or "")
+    pooled = re.fullmatch(r"[a-z0-9-]+\.pooler\.supabase\.com", d.hostname or "") and user.endswith("." + PROJECT)
+    if (d.scheme not in ("postgres", "postgresql") or not (direct or pooled)
+            or port not in (None, 5432) or d.path != "/postgres" or not user or d.fragment):
+        raise ValueError("BACKUP_DB_URL must name the Jacked project, using a direct or session connection")
+    options = dict(parse_qsl(d.query, keep_blank_values=True))
+    password = options.pop("password", unquote(d.password or ""))
+    if options.keys() - {"sslmode", "connect_timeout", "application_name", "sslrootcert"}:
+        raise ValueError("Unsupported BACKUP_DB_URL option. See DATABASE-BACKUPS.md")
+    if options.pop("sslmode", "verify-full") not in ("require", "verify-ca", "verify-full"):
+        raise ValueError("The production backup requires TLS")
+    options["sslmode"] = "verify-full"
+    cert = os.environ.get("BACKUP_DB_CA_CERT")
+    if options.get("sslrootcert", "system") != "system" and not cert:
+        raise ValueError("Supply the database CA certificate in BACKUP_DB_CA_CERT")
+    options["sslrootcert"] = "/run/jacked-db/root.crt" if cert else "system"
+    return BackupReader(directory, d.hostname, port or 5432, user, password, options, cert=cert)
+
+
+class BackupReader:
+    """Run PostgreSQL clients with a private, read-only mount for connection settings."""
+
+    def __init__(self, directory, host, port, user, password, options, *, cert=None, network=None):
+        if not password or any(c in password for c in "\r\n\0"):
+            raise ValueError("The backup login needs a single-line password")
+        settings = dict(options, host=host, port=str(port), user=user, dbname="postgres")
+        if any(any(c in value for c in "\r\n\0") for value in settings.values()):
+            raise ValueError("Invalid database connection setting")
+        credentials = directory / "connection"
+        credentials.mkdir(mode=0o700)
+        def private_file(name, contents):
+            fd = os.open(credentials / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(contents)
+        private_file("service.conf", "[backup]\n" + "".join(f"{k}={v}\n" for k, v in settings.items()))
+        # Escape the two special characters in PostgreSQL password-file fields.
+        fields = (host, str(port), "postgres", user, password)
+        private_file("pgpass", ":".join(v.replace("\\", "\\\\").replace(":", "\\:") for v in fields) + "\n")
+        if cert:
+            private_file("root.crt", cert)
+        self.client = ["docker", "run", "--rm", "-i", "--user", f"{os.getuid()}:{os.getgid()}",
+                       "--mount", f"type=bind,src={credentials},dst=/run/jacked-db,readonly",
+                       "-e", "PGSERVICE=backup", "-e", "PGSERVICEFILE=/run/jacked-db/service.conf",
+                       "-e", "PGPASSFILE=/run/jacked-db/pgpass"]
+        if network:
+            self.client += ["--network", network]
+
+    def query(self, sql):
+        statement = sql.strip().removesuffix(";")
+        script = f"BEGIN READ ONLY;\nSELECT coalesce(json_agg(r), '[]') FROM ({statement}) r;\nROLLBACK;"
+        raw = command([*self.client, "--entrypoint", "psql", PG_CLIENT, "-XqAtw", "-v", "ON_ERROR_STOP=1"],
+                      data=script.encode())
+        return json.loads(raw)
+
+    def dump(self, flags, path):
+        # Generate Supabase's version-matched filters using only fixed, non-secret input.
+        template = command(["supabase", "db", "dump", "--dry-run",
+                            "--remote=postgresql://fixture@127.0.0.1:1/postgres", *flags])
+        _, marker, script = template.partition(b'export PGDATABASE="postgres"\n')
+        role = b'    --role "postgres" \\\n'
+        if not marker or script.count(role) != 1:
+            raise ValueError("Unexpected Supabase dump template. Review the pinned CLI")
+        # Keep Supabase's schema/data filtering and run pg_dump as the actual backup login.
+        with path.open("wb") as f:
+            command([*self.client, "--entrypoint", "bash", PG_CLIENT, "-euo", "pipefail", "-s"],
+                    data=script.replace(role, b""), stdout=f)
+
+
+def workflow_snapshot(commit):
+    run = os.environ.get("GITHUB_RUN_ID", "")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or os.environ.get("GITHUB_SHA") != commit or not run.isdecimal() or not attempt.isdecimal()):
+        raise ValueError("Run the production workflow from its checked-out main commit")
+    return f"snapshots/{run}/{attempt}-{commit}"
+
+
+def query(db, sql):
+    if isinstance(db, BackupReader):
+        return db.query(sql)
+    raw = command(["supabase", "db", "query", "--read-only", "--output", "json", *db, sql])
+    return json.loads(raw)["rows"]
+
+
+def versions(db):
+    return [r["version"] for r in query(db, "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version")]
+
+
+def plan(applied):
+    files = sorted((ROOT / "supabase/migrations").glob("*.sql"))
+    local = []
+    for path in files:
+        match = re.fullmatch(r"(\d+)_.+\.sql", path.name)
+        if not match:
+            raise ValueError("Expected a versioned Supabase migration filename")
+        local.append(match[1])
+    if applied != local[:len(applied)] or len(set(local)) != len(local):
+        raise ValueError("Migration history diverges from the checked-out commit")
+    return local[len(applied):]
+
+
+def migrate(db, snapshot):
+    if os.environ.get("VERIFIED_BACKUP") != snapshot + "/verified.json.gpg":
+        raise ValueError("This workflow attempt needs a successful restore-tested backup")
+    pending = plan(versions(db))
+    if not pending or ",".join(pending) != os.environ.get("VERIFIED_VERSIONS"):
+        raise ValueError("The migration plan changed after backup. Start a fresh workflow run")
+    command(["supabase", "db", "push", *db, "--skip-vault", "--yes"])
+    if plan(versions(db)):
+        raise ValueError("The database did not reach the checked-out migration version")
+    print("Applied and verified migration versions " + ", ".join(pending))
+
+
+def receipt_output(**values):
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a") as f:
+            for key, value in values.items():
+                print(f"{key}={value}", file=f)
+
+
+class Archive:
+    def __init__(self, root, rehearsal):
+        self.root = root
+        self.rehearsal = rehearsal
+        self.key = secrets.token_hex(32) if rehearsal else os.environ["BACKUP_ENCRYPTION_KEY"]
+        if len(self.key) < 32 or "\n" in self.key:
+            raise ValueError("Use a high-entropy backup encryption key of at least 32 characters")
+        self.env = dict(os.environ, GNUPGHOME=str(root / "gpg"))
+        (root / "gpg").mkdir(mode=0o700)
+
+    def crypt(self, src, dst, decrypt=False):
+        opts = ["--decrypt"] if decrypt else ["--symmetric", "--cipher-algo", "AES256", "--compress-algo", "none"]
+        command(["gpg", "--batch", "--yes", "--no-symkey-cache", "--pinentry-mode", "loopback",
+                 "--passphrase-fd", "0", "--output", str(dst), *opts, str(src)],
+                data=(self.key + "\n").encode(), env=self.env)
+
+    def transfer(self, action, name, path):
+        if self.rehearsal:
+            remote = self.root / "test-store" / name
+            remote.parent.mkdir(parents=True, exist_ok=True)
+            if action == "put":
+                shutil.copyfile(path, remote)
+            else:
+                shutil.copyfile(remote, path)
+        elif action == "put":
+            command(["cf", "r2", "objects", "put", name, "--bucket-name", BUCKET, "--file", str(path)])
+        else:
+            with path.open("wb") as f:
+                command(["cf", "r2", "objects", "get", name, "--bucket-name", BUCKET], stdout=f)
+
+    def roundtrip(self, name, path):
+        expected = digest(path)
+        self.transfer("put", name, path)
+        self.transfer("get", name, path)
+        if digest(path) != expected:
+            raise ValueError("Off-site checksum mismatch")
+        return expected
+
+
+@contextlib.contextmanager
+def scratch(directory):
+    # A new CLI stack provides the managed auth/storage schemas. Disconnect its network
+    # before loading any backup. All subsequent access is through docker exec.
+    project = "jacked-restore-" + secrets.token_hex(6)
+    work = directory / project
+    config = work / "supabase/config.jsonc"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"project_id": project, "db": {"major_version": 17, "port": 55492}}))
+    container = "supabase_db_" + project
+    try:
+        command(["supabase", "db", "start", "--workdir", str(work)])
+        networks = json.loads(command(["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container]))
+        for network in networks:
+            command(["docker", "network", "disconnect", network, container])
+        def sql(data, *, file=False):
+            args = ["docker", "exec", "-i", container, "psql", "-XqAt", "-U", "supabase_admin", "-d", "postgres",
+                    "--set", "ON_ERROR_STOP=1"]
+            if file:
+                with data.open("rb") as f:
+                    return command(args, stdin=f, stdout=subprocess.DEVNULL)
+            return command(args, data=data.encode())
+        yield sql
+    finally:
+        command(["supabase", "stop", "--no-backup", "--project-id", project])
+
+
+def dump(db, directory):
+    for filename, flags in [
+        ("roles.sql", ["--role-only"]), ("schema.sql", []),
+        ("data.sql", ["--use-copy", "--data-only"]),
+        ("history-schema.sql", ["--schema", "supabase_migrations"]),
+        ("history-data.sql", ["--schema", "supabase_migrations", "--data-only", "--use-copy"]),
+    ]:
+        path = directory / filename
+        if isinstance(db, BackupReader):
+            db.dump(flags, path)
+        else:
+            command(["supabase", "db", "dump", *db, *flags, "-f", str(path)])
+    policies = query(db, Path(__file__).with_name("managed-policies.sql").read_text())
+    (directory / "policies.sql").write_text("\n".join(row["statement"] for row in policies))
+
+
+def restore(sql, directory):
+    # psql's replica mode is session-local and applies only during data import.
+    for name in SQL_FILES:
+        path = directory / name
+        if name in ("data.sql", "history-data.sql"):
+            wrapped = directory / "import.sql"
+            with wrapped.open("wb") as out, path.open("rb") as src:
+                out.write(b"BEGIN; SET LOCAL session_replication_role = replica;\n")
+                shutil.copyfileobj(src, out)
+                out.write(b"\nCOMMIT;\n")
+            sql(wrapped, file=True)
+        else:
+            sql(path, file=True)
+    sql("BEGIN;\n" + Path(__file__).with_name("verify.sql").read_text() + "\nROLLBACK;")
+
+
+def archive_database(store, directory, prefix):
+    bundle = directory / "database.tar.gz"
+    with tarfile.open(bundle, "w:gz") as archive:
+        for filename in SQL_FILES:
+            archive.add(directory / filename, arcname=filename)
+    cipher = directory / "database.gpg"
+    store.crypt(bundle, cipher)
+    parts = []
+    with cipher.open("rb") as reader, (directory / "download.gpg").open("wb") as writer:
+        while data := reader.read(CHUNK):
+            part = directory / "part"
+            part.write_bytes(data)
+            key = f"{prefix}/part-{len(parts):04}"
+            parts.append({"key": key, "sha256": store.roundtrip(key, part)})
+            with part.open("rb") as f:
+                shutil.copyfileobj(f, writer)
+    store.crypt(directory / "download.gpg", bundle, decrypt=True)
+    restored = directory / "restored"
+    restored.mkdir()
+    with tarfile.open(bundle, "r:gz") as archive:
+        for name in SQL_FILES:
+            member = archive.getmember(name)
+            if not member.isfile():
+                raise ValueError("Expected SQL file in backup")
+            with archive.extractfile(member) as src, (restored / name).open("wb") as dest:
+                shutil.copyfileobj(src, dest)
+    return parts, restored
+
+
+def backup_images(store, rows, storage, prefix):
+    result = []
+    for row in rows:
+        if row["bucket_id"] != "exercise-images" or not row["version"]:
+            raise ValueError("Unexpected bucket or unversioned Storage object")
+        identity = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+        key = f"{prefix}/images/{identity}.gpg"
+        plain, encrypted = store.root / "image", store.root / "image.gpg"
+        plain.unlink(missing_ok=True)  # The Storage CLI requires a new download destination.
+        command(["supabase", "storage", "cp", "--experimental", *storage,
+                 "ss:///exercise-images/" + row["name"], str(plain)])
+        expected = digest(plain)
+        store.crypt(plain, encrypted)
+        store.roundtrip(key, encrypted)
+        store.crypt(encrypted, plain, decrypt=True)
+        if digest(plain) != expected or plain.stat().st_size != row["size"]:
+            raise ValueError("A Storage object changed during backup")
+        if re.fullmatch("[0-9a-fA-F]{32}", (row["etag"] or "").strip('"')):
+            with plain.open("rb") as f:
+                if hashlib.file_digest(f, "md5").hexdigest() != row["etag"].strip('"').lower():
+                    raise ValueError("Image ETag mismatch")
+        result.append({**row, "key": key, "sha256": expected})
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    for name in ("plan", "backup", "migrate"):
+        sub.add_parser(name)
+    rehearsal = sub.add_parser("rehearse")
+    rehearsal.add_argument("--workdir", type=Path, default=ROOT, help="Source local Supabase project")
+    args = parser.parse_args()
+    local = args.action == "rehearse"
+    os.umask(0o077)
+    work = args.workdir.resolve() if local else ROOT
+    os.chdir(ROOT)
+    commit = command(["git", "rev-parse", "HEAD"]).decode().strip()
+    prefix = "snapshots/rehearsal" if local else workflow_snapshot(commit)
+    if args.action == "migrate":
+        migrate(["--remote=" + PROJECT], prefix)
+        return
+    with tempfile.TemporaryDirectory(prefix="jacked-backup-") as tmp:
+        directory = Path(tmp)
+        db = ["--workdir", str(work)] if local else backup_target(directory)
+        before = versions(db)
+        pending = plan(before)
+        if args.action == "plan":
+            print(f"{len(pending)} pending migrations")
+            receipt_output(pending=str(bool(pending)).lower())
+            return
+        storage = db if local else ["--remote=" + PROJECT]
+        backup_snapshot(directory, db, storage, before, pending, commit, prefix, local)
+
+
+def backup_snapshot(directory, db, storage, before, pending, commit, prefix, local):
+    store = Archive(directory, local)
+    if not local:
+        # A protected bucket is a prerequisite for every new backup.
+        rules = json.loads(command(["cf", "r2", "buckets", "locks", "get", BUCKET]))
+        if not any(r.get("enabled") and not r.get("prefix") and
+                   (r["condition"]["type"] == "Indefinite" or r["condition"].get("maxAgeSeconds", 0) >= 2592000)
+                   for r in rules["rules"]):
+            raise ValueError("The backup bucket needs a 30-day lock covering all objects")
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dump(db, directory)
+    parts, restored = archive_database(store, directory, prefix)
+    with scratch(directory) as sql:
+        restore(sql, restored)
+        recovered = sql("SELECT version FROM supabase_migrations.schema_migrations ORDER BY version").decode().splitlines()
+        if recovered != before:
+            raise ValueError("Restored migration history differs from source")
+        rows = json.loads(sql(f"SELECT coalesce(json_agg(i),'[]') FROM ({IMAGE_SQL}) i"))
+        images = backup_images(store, rows, storage, prefix)
+    if before != versions(db) or rows != query(db, IMAGE_SQL):
+        raise ValueError("Source schema or image inventory changed; retry the backup")
+    receipt = {"project": "local" if local else PROJECT, "commit": commit, "utc": stamp,
+               "parts": parts, "images": images, "migrations": before, "pending": pending}
+    plain, sealed = directory / "manifest.json", directory / "manifest.gpg"
+    plain.write_text(json.dumps(receipt))
+    store.crypt(plain, sealed)
+    key = prefix + "/verified.json.gpg"
+    checksum = store.roundtrip(key, sealed)
+    store.crypt(sealed, plain, decrypt=True)
+    if json.loads(plain.read_bytes()) != receipt:
+        raise ValueError("Backup manifest verification failed")
+    print(f"Verified {'local rehearsal' if local else BUCKET}: {key} (SHA-256 {checksum}), {len(images)} images")
+    receipt_output(backup=key, versions=",".join(pending))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"Backup stopped: {exc}", file=sys.stderr)
+        sys.exit(1)

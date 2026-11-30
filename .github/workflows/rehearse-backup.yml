@@ -1,0 +1,26 @@
+name: Rehearse database backup and migration
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/rehearse-backup.yml"
+      - ".github/actions/setup/**"
+      - "scripts/backup/**"
+      - "supabase/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Verify backup and migration on disposable data
+        run: pnpm exec python3 scripts/backup/test_workflow.py
