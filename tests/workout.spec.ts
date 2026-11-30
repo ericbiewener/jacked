@@ -43,6 +43,8 @@ test("finishing can update the source routine or leave it as it was", async ({
     .locator(".exercise-card")
     .filter({ hasText: "Weighted plank" });
   await first.getByRole("button", { name: "Add set" }).click();
+  await expect(first.getByLabel("Set 4 weight in lb")).toHaveValue("100");
+  await expect(first.getByLabel("Set 4 reps")).toHaveValue("");
   await finish();
   await expect(save).not.toBeChecked();
   await save.check();
@@ -102,9 +104,16 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
   await card.getByLabel("Set 3 reps").press("Enter");
   await expect(card.locator(".logged")).toHaveCount(3);
   await card.getByRole("button", { name: "Add set" }).click();
-  await card.getByLabel("Set 4 weight in lb").fill("45");
+  const addedWeight = card.getByLabel("Set 4 weight in lb");
+  await expect(addedWeight).toHaveValue("0");
+  await addedWeight.tap();
+  await page.keyboard.insertText("45");
+  await expect(addedWeight).toHaveValue("45");
+  await card.getByRole("button", { name: "Add set" }).click();
+  await expect(card.getByLabel("Set 5 weight in lb")).toHaveValue("45");
+  await addedWeight.fill("47.5");
   await page.reload();
-  await expect(card.getByLabel("Set 4 weight in lb")).toHaveValue("45");
+  await expect(addedWeight).toHaveValue("47.5");
   await expect(page.getByLabel("Rest timer")).toBeVisible();
   await card.getByLabel("Options for Barbell bench press").click();
   await page
@@ -130,7 +139,15 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
   await expect(card.locator(".logged")).toHaveCount(3);
   await card.getByLabel("Recorded set 1 options").click();
   await page.getByRole("menuitem", { name: "Correct set" }).click();
-  await page.getByLabel("Weight (lb)", { exact: true }).fill("95");
+  const weight = page.getByLabel("Weight (lb)", { exact: true });
+  await weight.click();
+  await weight.press("Tab");
+  await page.keyboard.insertText("12");
+  const reps = page.getByLabel("Reps", { exact: true });
+  await expect(reps).toHaveValue("12");
+  await reps.press("Shift+Tab");
+  await page.keyboard.insertText("95");
+  await expect(weight).toHaveValue("95");
   await page.getByRole("button", { name: "Save correction" }).click();
   await expect(card.locator(".logged").first()).toContainText("95");
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);

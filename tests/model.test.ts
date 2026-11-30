@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { diff, merge, resolve } from "../src/data/merge";
 import {
+  addSetRow,
   append,
+  changeUnit,
   complete,
   displayWeight,
   elapsed,
@@ -35,6 +37,25 @@ function fixture() {
   return { s, exercise };
 }
 describe("workout journal", () => {
+  it("copies the preceding row's weight in the current unit when adding a set", () => {
+    const { s, exercise } = fixture();
+    start(s, null, 10);
+    const occ = append(s, exercise, true, 11);
+    const rows = s.local.sections[occ].rows;
+    addSetRow(s, occ);
+    expect(rows[2].weight).toBe("");
+
+    rows[2].weight = "72.5";
+    addSetRow(s, occ);
+    expect(rows[3]).toMatchObject({ weight: "72.5", amount: "", unit: "lb" });
+
+    rows[3].amount = "8";
+    complete(s, occ, 3, false, 20);
+    sets(s.data, occ)[0].weight_kg = 32.5;
+    changeUnit(s, "kg");
+    addSetRow(s, occ);
+    expect(rows[4]).toMatchObject({ weight: "32.5", amount: "", unit: "kg" });
+  });
   it("snapshots the latest matching occurrence by completion time, keeps holes, and uses per-field defaults", () => {
     const { s, exercise: e } = fixture(),
       w = start(s, null, 10);

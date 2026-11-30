@@ -62,6 +62,7 @@ export function EditSet({
             required
             inputMode="decimal"
             value={weight}
+            onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setWeight(e.target.value)}
           />
         </label>
@@ -71,6 +72,7 @@ export function EditSet({
             required
             inputMode="numeric"
             value={amount}
+            onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setAmount(e.target.value)}
           />
         </label>

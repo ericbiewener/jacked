@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import {
+  addSetRow,
   append,
   type Draft,
   displayWeight,
@@ -124,6 +125,7 @@ function DraftRow({
         inputMode="decimal"
         autoComplete="off"
         ref={weightInput}
+        onFocus={(e) => e.currentTarget.select()}
         defaultValue={draft.weight}
         placeholder={
           draft.previous ? displayWeight(draft.previous.weight_kg, unit) : "—"
@@ -139,6 +141,7 @@ function DraftRow({
         inputMode="numeric"
         autoComplete="off"
         ref={amountInput}
+        onFocus={(e) => e.currentTarget.select()}
         defaultValue={draft.amount}
         placeholder={draft.previous ? String(draft.previous.amount) : "—"}
         onChange={(e) => change("amount", e.target.value)}
@@ -356,22 +359,7 @@ function ExerciseCard({
           <button
             type="button"
             className="add-row"
-            onClick={() =>
-              run((f) => {
-                const v = f.local.sections[o.id],
-                  max = Math.max(
-                    0,
-                    ...Object.keys(v.rows).map(Number),
-                    ...sets(f.data, o.id).map((r) => r.set_number),
-                  );
-                v.rows[max + 1] = {
-                  weight: "",
-                  amount: "",
-                  unit: prefs(f).unit,
-                  previous: v.history?.[max + 1],
-                };
-              }, false)
-            }
+            onClick={() => run((f) => addSetRow(f, o.id), false)}
           >
             <Plus size={16} />
             Add set

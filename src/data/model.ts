@@ -267,6 +267,31 @@ export function start(s: SessionData, routine: string | null, now: number) {
   }
   return id;
 }
+function draftWeightKg(row: Draft) {
+  if (!row.weight.trim()) return row.previous?.weight_kg;
+  if (validWeight(row.weight)) return kilograms(Number(row.weight), row.unit);
+}
+export function addSetRow(s: SessionData, occ: string) {
+  const view = s.local.sections[occ];
+  if (!view) return;
+  const lastRecord = sets(s.data, occ).at(-1);
+  const lastNumber = Math.max(
+    lastRecord?.set_number ?? 0,
+    ...Object.keys(view.rows).map(Number),
+  );
+  const draft = view.rows[lastNumber];
+  const weightKg =
+    lastRecord?.set_number === lastNumber
+      ? lastRecord.weight_kg
+      : draft && draftWeightKg(draft);
+  const unit = prefs(s).unit;
+  view.rows[lastNumber + 1] = {
+    weight: weightKg == null ? "" : displayWeight(weightKg, unit),
+    unit,
+    amount: "",
+    previous: view.history?.[lastNumber + 1],
+  };
+}
 export interface Completion {
   record: SetRecord;
   deadline: number;
@@ -291,11 +316,7 @@ export function prepareCompletion(
   )
     return;
   if (!manual && (!row.weight.trim() || !row.amount.trim())) return;
-  const weight = row.weight.trim()
-    ? validWeight(row.weight)
-      ? kilograms(Number(row.weight), row.unit)
-      : null
-    : row.previous?.weight_kg;
+  const weight = draftWeightKg(row);
   const amount = row.amount.trim()
     ? whole(row.amount)
       ? Number(row.amount)
