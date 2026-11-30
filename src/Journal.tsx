@@ -33,6 +33,24 @@ const tabs = [
   { name: "Saved workouts", short: "Saved", icon: History },
   { name: "Settings", short: "Settings", icon: SlidersHorizontal },
 ] as const;
+
+function trackMobileSelection(button: HTMLButtonElement | null) {
+  const nav = button?.parentElement;
+  if (!button || !nav) return;
+
+  const positionOval = () => {
+    if (!button.offsetWidth) return;
+    nav.style.setProperty("--selection-left", `${button.offsetLeft}px`);
+    nav.style.setProperty("--selection-width", `${button.offsetWidth}px`);
+  };
+
+  positionOval();
+  const observer = new ResizeObserver(positionOval);
+  observer.observe(nav);
+  observer.observe(button);
+  return () => observer.disconnect();
+}
+
 export default function Journal({
   account,
   signOut,
@@ -269,6 +287,7 @@ export default function Journal({
             <button
               type="button"
               key={t.name}
+              ref={page === t.name ? trackMobileSelection : undefined}
               aria-current={page === t.name ? "page" : undefined}
               onClick={() => nav(t.name)}
             >

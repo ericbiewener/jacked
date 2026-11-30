@@ -627,7 +627,6 @@ strong {
   height: 18px;
 }
 .desktop-nav button[aria-current],
-.mobile-nav button[aria-current],
 .seg button[aria-pressed="true"] {
   background: #faf8fa;
   color: var(--ink);
@@ -1214,6 +1213,11 @@ strong {
   box-shadow: 0 18px 70px #08070a80;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .mobile-nav::before {
+    transition:
+      left 220ms ease-out,
+      width 220ms ease-out;
+  }
   .overlay[data-state="open"] {
     animation: overlay-in 160ms ease-out;
   }
@@ -1589,13 +1593,25 @@ input[type="file"]::file-selector-button {
     backdrop-filter: blur(18px);
     box-shadow: 0 5px 24px #0007;
   }
+  .mobile-nav::before {
+    content: "";
+    position: absolute;
+    inset-block: 5px;
+    left: var(--selection-left);
+    width: var(--selection-width);
+    border-radius: inherit;
+    background: var(--text);
+    pointer-events: none;
+  }
   .mobile-nav button {
+    position: relative;
     min-width: 44px;
     padding: 0 11px;
     flex: 1;
   }
   .mobile-nav button[aria-current] {
     flex: 2;
+    color: var(--ink);
   }
   .mobile-nav button:not([aria-current]) span {
     position: absolute;
