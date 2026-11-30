@@ -1,13 +1,9 @@
 import {
-  AlertCircle,
-  CloudCheck,
-  CloudOff,
   Dumbbell,
-  HardDrive,
   History,
   Layers,
   LibraryBig,
-  RefreshCw,
+  Plus,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -15,13 +11,13 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import type { Account } from "./App";
 import { BrandMark } from "./components/Brand";
 import { type FinishPrompt, FinishWorkout } from "./components/FinishWorkout";
-import { ExerciseDetail, Library } from "./components/Library";
-import { Routines } from "./components/Routines";
+import { ExerciseDetail, ExerciseEditor, Library } from "./components/Library";
+import { RoutineEditor, Routines } from "./components/Routines";
 import { Settings } from "./components/Settings";
 import { StartupScreen } from "./components/StartupScreen";
 import { Context, Modal } from "./components/shared";
 import { Saved, TimerBar, WorkoutView } from "./components/Workout";
-import { diff } from "./data/merge";
+import { useWorkoutActions } from "./components/workout-actions";
 import type { Page } from "./data/model";
 import { JournalStore, type Snapshot } from "./data/store";
 import { permission, unlockAudio, useDevice } from "./device";
@@ -33,6 +29,42 @@ const tabs = [
   { name: "Saved workouts", short: "Saved", icon: History },
   { name: "Settings", short: "Settings", icon: SlidersHorizontal },
 ] as const;
+
+function HeaderAddButton({
+  page,
+}: {
+  page: "Exercises" | "Routines" | "Workout";
+}) {
+  const [creating, setCreating] = useState(false);
+  const actions = useWorkoutActions();
+  const label = {
+    Exercises: "New exercise",
+    Routines: "New routine",
+    Workout: "Start empty workout",
+  }[page];
+  return (
+    <>
+      <button
+        type="button"
+        className="btn primary icon"
+        aria-label={label}
+        title={label}
+        onClick={() => {
+          if (page === "Workout") actions.start(null);
+          else setCreating(true);
+        }}
+      >
+        <Plus aria-hidden="true" />
+      </button>
+      {creating && page === "Exercises" && (
+        <ExerciseEditor onClose={() => setCreating(false)} />
+      )}
+      {creating && page === "Routines" && (
+        <RoutineEditor onClose={() => setCreating(false)} />
+      )}
+    </>
+  );
+}
 
 function trackMobileSelection(button: HTMLButtonElement | null) {
   const nav = button?.parentElement;
@@ -156,10 +188,6 @@ export default function Journal({
   }, [store, nav, open]);
   const s = store.snapshot;
   useDevice(s, store, now, perm);
-  const pending = useMemo(
-    () => (s && !account.demo ? diff(s.base, s.data).count : 0),
-    [s, account.demo],
-  );
   if (!s)
     return (
       <StartupScreen
@@ -168,29 +196,8 @@ export default function Journal({
         onRetry={open}
       />
     );
-  const page = s.local.page,
-    status = account.demo
-      ? "Local demo"
-      : s.conflicts.length
-        ? "Review sync conflicts"
-        : store.message
-          ? "Sync needs attention"
-          : !navigator.onLine
-            ? "Offline"
-            : store.busy || !store.refreshed
-              ? "Syncing…"
-              : pending
-                ? `${pending} pending`
-                : "Synced";
-  const StatusIcon = account.demo
-    ? HardDrive
-    : store.message || s.conflicts.length
-      ? AlertCircle
-      : !navigator.onLine
-        ? CloudOff
-        : pending || store.busy
-          ? RefreshCw
-          : CloudCheck;
+  const page = s.local.page;
+  const activeWorkout = s.local.active && s.data.workouts[s.local.active];
   return (
     <Context.Provider
       value={{
@@ -225,18 +232,15 @@ export default function Journal({
               </button>
             ))}
           </nav>
-          <div className="header-account">
-            <button
-              type="button"
-              className="status"
-              onClick={() => nav("Settings")}
-            >
-              <StatusIcon size={16} />
-              {status}
-            </button>
+          <div className="inline">
             <span className="journal-account">
               {account.demo ? "Demo journal" : account.label}
             </span>
+            {(page === "Exercises" ||
+              page === "Routines" ||
+              (page === "Workout" && !activeWorkout)) && (
+              <HeaderAddButton key={page} page={page} />
+            )}
           </div>
         </header>
         <main className="main">

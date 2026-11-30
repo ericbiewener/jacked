@@ -139,16 +139,18 @@ export function SearchBox({
   value,
   onChange,
   placeholder,
+  label = placeholder,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  label?: string;
 }) {
   return (
     <label className="search">
       <Search size={18} />
       <input
-        aria-label={placeholder}
+        aria-label={label}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}

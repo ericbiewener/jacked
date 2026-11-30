@@ -59,10 +59,10 @@ test("finishing can update the source routine or leave it as it was", async ({
     name: /Upper body.*exercises/,
   });
   const first = page.locator(".exercise-card").first();
-  async function finish() {
-    await page.getByLabel("Workout options").click();
-    await page.getByRole("menuitem", { name: "Finish workout" }).click();
-  }
+  const finish = page.getByRole("button", {
+    name: "Finish Workout",
+    exact: true,
+  });
   const prompt = page.getByRole("dialog", { name: "Finish workout?" });
   const save = prompt.getByRole("checkbox", { name: /Update “Upper body”/ });
   await startUpper.click();
@@ -95,12 +95,12 @@ test("finishing can update the source routine or leave it as it was", async ({
   await first.getByRole("button", { name: "Add set" }).click();
   await expect(first.getByLabel("Set 4 weight in lb")).toHaveValue("100");
   await expect(first.getByLabel("Set 4 reps")).toHaveValue("");
-  await finish();
+  await finish.click();
   await expect(save).not.toBeChecked();
   await save.check();
   await prompt.getByRole("button", { name: "Cancel" }).click();
   await expect(plank).toBeVisible();
-  await finish();
+  await finish.click();
   await expect(save).not.toBeChecked();
   await save.check();
   await prompt.getByRole("button", { name: "Save routine and finish" }).click();
@@ -114,7 +114,7 @@ test("finishing can update the source routine or leave it as it was", async ({
   await page.getByRole("menuitem", { name: "Remove exercise" }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(plank).toHaveCount(0);
-  await finish();
+  await finish.click();
   await prompt
     .getByRole("button", { name: "Finish workout", exact: true })
     .click();
@@ -173,19 +173,22 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
   await expect(page.locator(".exercise-card")).toHaveCount(2);
   await page.reload();
   await expect(page.locator(".exercise-card")).toHaveCount(2);
-  await page.getByLabel("Workout options").click();
-  await page.getByRole("menuitem", { name: "Finish workout" }).click();
+  await page
+    .getByRole("button", { name: "Finish Workout", exact: true })
+    .click();
   await expect(
     page.getByRole("dialog", { name: "Finish workout?" }),
   ).toContainText("Entries in unfinished sets will be discarded.");
   await page
+    .getByRole("dialog", { name: "Finish workout?" })
     .getByRole("button", { name: "Finish workout", exact: true })
     .click();
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Resume", exact: true })
+    .getByRole("button", { name: /Options for “Upper body”/ })
     .first()
     .click();
+  await page.getByRole("menuitem", { name: "Resume", exact: true }).click();
   await expect(card.locator(".logged")).toHaveCount(3);
   await card.getByLabel("Recorded set 1 options").click();
   await page.getByRole("menuitem", { name: "Correct set" }).click();
@@ -208,7 +211,8 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
   await page.getByText("Explore the local demo").click();
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
   await nav.getByRole("button", { name: "Exercises" }).click();
-  await page.getByRole("button", { name: "New exercise" }).click();
+  const header = page.getByRole("banner");
+  await header.getByRole("button", { name: "New exercise" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Side plank");
   await page.getByLabel("Subtitle").fill("  Elbow under shoulder  ");
   const tracking = page.getByRole("group", { name: "Tracking type" });
@@ -219,7 +223,7 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
   await page.getByLabel("Rest override (seconds)").fill("1");
   await page.getByRole("button", { name: "Save exercise" }).click();
   await nav.getByRole("button", { name: "Routines" }).click();
-  await page.getByRole("button", { name: "New routine" }).click();
+  await header.getByRole("button", { name: "New routine" }).click();
   await page.getByLabel("Routine name").fill("Core");
   await page.getByText("Add exercise", { exact: true }).click();
   await expect(
@@ -299,9 +303,12 @@ test("foreground expiry schedules the audio chime offline with notifications den
   expect(await page.evaluate(() => Notification.permission)).toBe("denied");
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
   await nav.getByRole("button", { name: "Settings" }).click();
-  await page.getByLabel("Default rest (seconds)").fill("2");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const rest = page.getByLabel("Default rest (seconds)");
+  await rest.fill("2");
+  await rest.press("Tab");
   await expect(page.getByText("Rest duration saved.")).toBeVisible();
+  await page.reload();
+  await expect(rest).toHaveValue("2");
   await nav.getByRole("button", { name: "Workout", exact: true }).click();
   await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
   const card = page.locator(".exercise-card").first();
@@ -356,9 +363,11 @@ test("one tagged workout notification follows rest changes and closes when the w
   await expect
     .poll(notifications)
     .toEqual([expect.stringContaining("Workout active")]);
-  await page.getByLabel("Workout options").click();
-  await page.getByRole("menuitem", { name: "Finish workout" }).click();
   await page
+    .getByRole("button", { name: "Finish Workout", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Finish workout?" })
     .getByRole("button", { name: "Finish workout", exact: true })
     .click();
   await expect.poll(notifications).toEqual([]);
@@ -379,30 +388,38 @@ test("deleting a workout requires confirmation and only stops the selected sessi
   await nav.getByRole("button", { name: "Saved", exact: true }).click();
   const lower = page.locator(".saved-item").filter({ hasText: "Lower body" });
   const confirm = page.getByRole("dialog", { name: "Delete workout?" });
-  await lower.getByRole("button", { name: /Delete workout/ }).click();
+  const lowerOptions = lower.getByRole("button", { name: /Options for/ });
+  const deleteItem = page.getByRole("menuitem", { name: "Delete workout" });
+  await lowerOptions.click();
+  await deleteItem.click();
   await expect(confirm).toContainText("Lower body");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(lower).toHaveCount(1);
-  await lower.getByRole("button", { name: /Delete workout/ }).click();
+  await lowerOptions.click();
+  await deleteItem.click();
   await confirm
     .getByRole("button", { name: "Delete workout", exact: true })
     .click();
   await expect(lower).toHaveCount(0);
   await expect(page.getByLabel("Rest timer")).toBeVisible();
   await nav.getByRole("button", { name: "Workout", exact: true }).click();
-  await page.getByLabel("Workout options").click();
-  await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await page
+    .getByRole("button", { name: "Delete Workout", exact: true })
+    .click();
   await expect(confirm).toContainText("Upper body");
   await page.keyboard.press("Escape");
   await expect(page.locator(".logged")).toHaveCount(1);
-  await page.getByLabel("Workout options").click();
-  await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await page
+    .getByRole("button", { name: "Delete Workout", exact: true })
+    .click();
   await confirm
     .getByRole("button", { name: "Delete workout", exact: true })
     .click();
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Empty workout" }),
+    page
+      .getByRole("banner")
+      .getByRole("button", { name: "Start empty workout" }),
   ).toBeVisible();
   await page.reload();
   await expect(page.locator(".saved-item")).toHaveCount(1);

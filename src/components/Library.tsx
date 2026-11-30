@@ -1,4 +1,4 @@
-import { Archive, History, Pencil, Plus, Trash2, Video } from "lucide-react";
+import { Archive, History, Pencil, Trash2, Video } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   displayWeight,
@@ -255,8 +255,7 @@ export function ExerciseEditor({
 export function Library() {
   const { s, detail } = useUI();
   const [q, setQ] = useState(""),
-    [arch, setArch] = useState(false),
-    [create, setCreate] = useState(false);
+    [arch, setArch] = useState(false);
   const list = Object.values(s.data.exercises)
     .filter(
       (e) =>
@@ -266,32 +265,22 @@ export function Library() {
   return (
     <>
       <div className="filters">
-        <SearchBox value={q} onChange={setQ} placeholder="Search exercises" />
+        <SearchBox
+          value={q}
+          onChange={setQ}
+          placeholder="Search"
+          label="Search exercises"
+        />
         <button
           type="button"
-          className="btn primary icon"
-          aria-label="New exercise"
-          title="New exercise"
-          onClick={() => setCreate(true)}
+          className="icon archive-filter"
+          aria-label="Show archived exercises"
+          title="Show archived exercises"
+          aria-pressed={arch}
+          onClick={() => setArch((pressed) => !pressed)}
         >
-          <Plus aria-hidden="true" />
+          <Archive aria-hidden="true" />
         </button>
-        <div className="seg">
-          <button
-            type="button"
-            aria-pressed={!arch}
-            onClick={() => setArch(false)}
-          >
-            Active
-          </button>
-          <button
-            type="button"
-            aria-pressed={arch}
-            onClick={() => setArch(true)}
-          >
-            Archived
-          </button>
-        </div>
       </div>
       <div className="panel">
         {list.map((e) => (
@@ -318,7 +307,6 @@ export function Library() {
           </Empty>
         )}
       </div>
-      {create && <ExerciseEditor onClose={() => setCreate(false)} />}
     </>
   );
 }

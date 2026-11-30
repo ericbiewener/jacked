@@ -73,7 +73,8 @@ select,
 textarea {
   outline-offset: 3px;
 }
-:focus-visible {
+:focus-visible,
+.search:focus-within {
   outline: 2px solid var(--teal);
 }
 svg {
@@ -135,7 +136,6 @@ strong {
   height: 15px;
 }
 .btn,
-.status,
 .seg button,
 .timer-controls button {
   display: inline-flex;
@@ -151,7 +151,8 @@ strong {
   font-size: 0.95rem;
 }
 .btn.primary,
-.btn.google {
+.btn.google,
+.archive-filter[aria-pressed="true"] {
   color: var(--ink);
   background: var(--aurora);
   border-color: transparent;
@@ -177,7 +178,6 @@ strong {
   height: 18px;
 }
 .btn:hover:not(:disabled),
-.status:hover,
 .timer-controls button:hover {
   box-shadow: inset 0 0 0 100px #ffffff12;
   border-color: #ffffff48;
@@ -218,21 +218,14 @@ strong {
 .split,
 .section-head,
 .entry-tools,
-.field-action,
 .detail-summary {
   display: flex;
   align-items: center;
   gap: 0.65rem;
 }
-.end {
-  justify-content: flex-end;
-}
 .actions {
   flex-wrap: wrap;
   margin: 1rem 0;
-}
-.accent {
-  color: var(--teal);
 }
 .flex-grow {
   flex: 1;
@@ -271,8 +264,13 @@ strong {
   text-transform: uppercase;
   letter-spacing: 0.045em;
 }
-.loading {
+.loading,
+.signin,
+.layout {
   min-height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.loading {
   display: grid;
   align-content: center;
   justify-items: center;
@@ -285,12 +283,11 @@ strong {
 /* Sign-in */
 .signin {
   width: min(1320px, 100%);
-  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   justify-content: center;
   margin: auto;
-  padding: 0 clamp(20px, 4.5vw, 74px);
+  padding-inline: clamp(20px, 4.5vw, 74px);
 }
 .signin header,
 .app-header {
@@ -332,8 +329,7 @@ strong {
     radial-gradient(ellipse at 90% 0%, #44344360, transparent 59%),
     radial-gradient(ellipse at 0% 100%, #41505055, transparent 62%), #1a171c;
 }
-.cover-content::before,
-.start-hero::after {
+.cover-content::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -575,9 +571,6 @@ strong {
 }
 
 /* Journal shell */
-.layout {
-  min-height: 100dvh;
-}
 .app-header,
 .main {
   max-width: 1250px;
@@ -622,13 +615,6 @@ strong {
   background: #faf8fa;
   color: var(--ink);
 }
-.status {
-  min-width: 0;
-  font-size: 0.86rem;
-}
-.status svg {
-  color: var(--teal);
-}
 .mobile-nav {
   display: none;
 }
@@ -636,14 +622,8 @@ strong {
   padding-top: 30px;
   padding-bottom: 115px;
 }
-.header-account {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  max-width: min(45%, 16rem);
-}
 .journal-account {
+  max-width: 16rem;
   font-size: 0.9rem;
   color: var(--sub);
   overflow-wrap: anywhere;
@@ -656,7 +636,6 @@ strong {
   letter-spacing: -0.035em;
   font-weight: 600;
 }
-.start-hero,
 .active-head {
   position: relative;
   isolation: isolate;
@@ -666,32 +645,13 @@ strong {
   background: var(--aurora);
   color: var(--ink);
 }
-.start-hero {
-  padding: clamp(22px, 2.6vw, 34px);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-}
-.start-hero::after {
-  background-image: radial-gradient(circle, #24202642 0.9px, transparent 1.1px);
-  mask-image: linear-gradient(240deg, black, transparent 68%);
-}
-.start-hero h2 {
-  font-weight: 550;
-  font-size: clamp(2rem, 3.3vw, 3.3rem);
-  letter-spacing: -0.035em;
-  margin: 0 0 18px;
-}
-.start-hero .btn {
-  color: var(--ink);
-  background: var(--text);
-  border: none;
-}
 .section-head {
   justify-content: space-between;
   flex-wrap: wrap;
   margin: 25px 0 10px;
+}
+.end {
+  justify-content: flex-end;
 }
 .main > .section-head:first-child {
   margin-top: 0;
@@ -757,7 +717,7 @@ strong {
 .routine-card .split {
   justify-content: space-between;
 }
-.routine-card h3 {
+.routine-card h2 {
   font-size: 1.75rem;
   font-weight: 550;
   letter-spacing: -0.045em;
@@ -843,6 +803,7 @@ strong {
 }
 .search input {
   border: none;
+  outline: none;
   min-width: 0;
   flex: 1;
   background: transparent;
@@ -851,10 +812,14 @@ strong {
 }
 .filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   margin-bottom: 15px;
+}
+.archive-filter[aria-pressed="false"] {
+  border: 1px solid currentColor;
+  background: transparent;
 }
 .seg {
   display: inline-flex;
@@ -879,25 +844,19 @@ strong {
 .active-head {
   display: flex;
   justify-content: space-between;
-  border-radius: var(--radius);
+  align-items: center;
+  gap: 1rem;
   padding: 24px;
-  align-items: flex-start;
   margin-bottom: 14px;
 }
 .active-head h2 {
   font-size: 2.25rem;
-  margin-bottom: 10px;
 }
 .active-head .inline {
   font-size: 0.94rem;
   color: #413744;
-}
-.active-head .icon {
-  color: var(--ink);
-  background: #ffffff40;
-}
-.active-head .icon:hover {
-  background: #ffffff4d;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .exercise-card {
   margin-bottom: 12px;
@@ -1016,9 +975,6 @@ strong {
   font-weight: 700;
   font-size: 0.88rem;
 }
-.quick {
-  margin: 5px 0 8px;
-}
 .timerbar {
   position: fixed;
   bottom: 17px;
@@ -1126,7 +1082,8 @@ form {
   display: grid;
   gap: 15px;
 }
-form label {
+form label,
+.default-rest {
   font-size: 0.9rem;
   font-weight: 650;
   display: grid;
@@ -1348,6 +1305,9 @@ input[type="file"] {
 .settings .panel h2 {
   margin-bottom: 16px;
 }
+.settings .actions {
+  margin-bottom: 0;
+}
 .settings p {
   color: var(--sub);
   font-size: 0.94rem;
@@ -1357,7 +1317,7 @@ input[type="file"] {
   margin-top: 14px;
   padding-top: 14px;
 }
-.field-action input {
+.default-rest input {
   max-width: 120px;
 }
 .switch {
@@ -1407,7 +1367,7 @@ input[type="file"] {
 .toast {
   position: fixed;
   z-index: 20;
-  top: 12px;
+  top: calc(12px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -1516,7 +1476,7 @@ input[type="file"]::file-selector-button {
     --radius: 22px;
   }
   .signin {
-    padding: 0 16px;
+    padding-inline: 16px;
   }
   .signin header {
     padding: 16px 2px;
@@ -1600,32 +1560,12 @@ input[type="file"]::file-selector-button {
   .app-header {
     min-height: 66px;
   }
-  .status {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 0.8rem;
-  }
   .journal-account {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-  .start-hero {
-    padding: 18px 20px;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: 6px 10px;
-  }
-  .start-hero h2 {
-    margin: 0;
-    font-size: clamp(1.6rem, 6.3vw, 2rem);
-  }
-  .start-hero .btn {
-    padding: 0.5rem 0.7rem;
-    font-size: 0.84rem;
   }
   .routine-grid {
     grid-template-columns: 1fr;
@@ -1644,8 +1584,7 @@ input[type="file"]::file-selector-button {
   .modal-top h2 {
     font-size: 1.4rem;
   }
-  .main .active-head h2,
-  .main .start-hero h2 {
+  .main .active-head h2 {
     font-size: clamp(1.65rem, 6.5vw, 2rem);
   }
   .section-head .text-link {
@@ -1657,9 +1596,6 @@ input[type="file"]::file-selector-button {
   }
   .saved-item small {
     font-size: 0.78rem;
-  }
-  .saved-item .btn {
-    padding: 0.4rem 0.6rem;
   }
   .exercise-head {
     padding-right: 7px;
@@ -1682,6 +1618,17 @@ input[type="file"]::file-selector-button {
   }
   .active-head {
     padding: 18px;
+  }
+  .workout-actions {
+    align-items: stretch;
+    gap: 6px;
+  }
+  .workout-actions .btn {
+    flex: 1;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.5rem 0.25rem;
+    font-size: 0.875rem;
   }
   .timerbar {
     left: 10px;
@@ -1706,13 +1653,6 @@ input[type="file"]::file-selector-button {
   .toast {
     width: max-content;
   }
-  .filters {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .filters .seg {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
 }
 @media (max-width: 374px) {
   .mobile-nav {
@@ -1720,11 +1660,6 @@ input[type="file"]::file-selector-button {
   }
   .mobile-nav button {
     padding: 0 8px;
-  }
-  .start-hero {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
   }
   .setting-row {
     gap: 8px;

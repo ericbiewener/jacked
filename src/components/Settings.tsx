@@ -1,6 +1,6 @@
-import { Bell, LogOut, RefreshCw } from "lucide-react";
+import { Bell, CloudCheck, LogOut, RefreshCw } from "lucide-react";
 import { Switch } from "radix-ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { type Conflict, diff, resolve } from "../data/merge";
 import { changeUnit, prefs, type Unit, whole } from "../data/model";
 import { dateLabel, useUI } from "./shared";
@@ -13,10 +13,53 @@ export function Settings({
 }) {
   const { s, store, run, demo, signOut } = useUI(),
     p = prefs(s),
-    [editedRest, setRest] = useState<string | null>(null),
-    [message, setMessage] = useState("");
-  const rest = editedRest ?? String(p.rest_seconds);
-  const pending = diff(s.base, s.data).count;
+    [restField, setRestField] = useState<{
+      draft: string | null;
+      message: string;
+    }>({
+      draft: null,
+      message: "",
+    });
+  const pending = useMemo(
+    () => (demo ? 0 : diff(s.base, s.data).count),
+    [demo, s.base, s.data],
+  );
+  function syncStatus() {
+    if (demo) return "This sample journal is stored in this browser tab.";
+    if (store.message) return store.message;
+    if (s.conflicts.length) return "Review sync conflicts.";
+    if (!navigator.onLine) return "Offline. Changes will sync when connected.";
+    if (store.busy || !store.refreshed) return "Syncing…";
+    if (pending) return `${pending} changes waiting to sync.`;
+    return (
+      <>
+        <CloudCheck size={16} color="var(--teal)" aria-hidden="true" />
+        Synced
+      </>
+    );
+  }
+  async function saveRest() {
+    const { draft } = restField;
+    if (draft === null) return;
+    if (!whole(draft, 0)) {
+      setRestField({
+        draft,
+        message: "Enter a whole number of seconds, zero or greater.",
+      });
+      return;
+    }
+    if (
+      await run((f) => {
+        f.data.settings[f.owner] = { ...prefs(f), rest_seconds: Number(draft) };
+      })
+    ) {
+      setRestField((current) =>
+        current === restField
+          ? { draft: null, message: "Rest duration saved." }
+          : current,
+      );
+    }
+  }
   function conflictLabel(c: Conflict) {
     if (c.table === "workouts" && !c.field) {
       const workout = s.data.workouts[c.id];
@@ -79,45 +122,79 @@ export function Settings({
   return (
     <div className="settings">
       <section className="panel">
-        <h2>Training preferences</h2>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!whole(rest, 0)) {
-              setMessage("Enter a whole number of seconds, zero or greater.");
-              return;
-            }
-            if (
-              await run((f) => {
-                f.data.settings[f.owner] = {
-                  ...prefs(f),
-                  rest_seconds: Number(rest),
-                };
-              })
-            ) {
-              setRest(null);
-              setMessage("Rest duration saved.");
-            }
-          }}
-        >
-          <label>
-            Default rest (seconds)
-            <span className="field-action">
-              <input
-                inputMode="numeric"
-                value={rest}
-                onChange={(e) => {
-                  setRest(e.target.value);
-                  setMessage("");
-                }}
-              />
-              <button type="submit" className="btn">
-                Save
+        <h2>{demo ? "Local demo" : "Account & sync"}</h2>
+        <p className="inline" role="status">
+          {syncStatus()}
+        </p>
+        {s.conflicts.map((c) => (
+          <div className="conflict" key={c.table + c.id + c.field}>
+            <h3>Choose which change to keep</h3>
+            <small>{conflictLabel(c)}</small>
+            {(["mine", "theirs"] as const).map((side) => (
+              <button
+                type="button"
+                className="btn"
+                key={side}
+                onClick={() =>
+                  run((f) => {
+                    const idx = f.conflicts.findIndex(
+                      (k) =>
+                        k.id === c.id &&
+                        k.table === c.table &&
+                        k.field === c.field,
+                    );
+                    if (idx >= 0) {
+                      resolve(f.data, f.conflicts[idx], side);
+                      f.conflicts.splice(idx, 1);
+                    }
+                  })
+                }
+              >
+                {side === "mine" ? "This device" : "Server"} ·{" "}
+                {describeVersion(c, side)}
               </button>
-            </span>
-          </label>
-          {message && <small role="status">{message}</small>}
-        </form>
+            ))}
+          </div>
+        ))}
+        <div className="actions">
+          {!demo && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => store.schedule()}
+            >
+              <RefreshCw />
+              Retry sync
+            </button>
+          )}
+          <button type="button" className="btn" onClick={signOut}>
+            <LogOut />
+            {demo ? "Leave demo" : "Sign out"}
+          </button>
+        </div>
+      </section>
+      <section className="panel">
+        <h2>Training preferences</h2>
+        <label className="default-rest">
+          Default rest (seconds)
+          <input
+            inputMode="numeric"
+            value={restField.draft ?? String(p.rest_seconds)}
+            onChange={(e) =>
+              setRestField({ draft: e.target.value, message: "" })
+            }
+            onBlur={saveRest}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+            aria-describedby={restField.message ? "rest-status" : undefined}
+          />
+        </label>
+        {restField.message && (
+          <small id="rest-status" role="status">
+            {restField.message}
+          </small>
+        )}
         <div className="setting-row">
           <strong>Weight unit</strong>
           <div className="seg">
@@ -180,63 +257,6 @@ export function Settings({
             browser.
           </small>
         )}
-      </section>
-      <section className="panel">
-        <h2>{demo ? "Local demo" : "Account & sync"}</h2>
-        <p>
-          {demo
-            ? "This sample journal is stored in this browser tab."
-            : store.message ||
-              (!navigator.onLine
-                ? "Offline. Changes will sync when connected."
-                : pending
-                  ? `${pending} changes waiting to sync.`
-                  : "Your journal is synced.")}
-        </p>
-        {!demo && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => store.schedule()}
-          >
-            <RefreshCw />
-            Retry sync
-          </button>
-        )}
-        {s.conflicts.map((c) => (
-          <div className="conflict" key={c.table + c.id + c.field}>
-            <h3>Choose which change to keep</h3>
-            <small>{conflictLabel(c)}</small>
-            {(["mine", "theirs"] as const).map((side) => (
-              <button
-                type="button"
-                className="btn"
-                key={side}
-                onClick={() =>
-                  run((f) => {
-                    const idx = f.conflicts.findIndex(
-                      (k) =>
-                        k.id === c.id &&
-                        k.table === c.table &&
-                        k.field === c.field,
-                    );
-                    if (idx >= 0) {
-                      resolve(f.data, f.conflicts[idx], side);
-                      f.conflicts.splice(idx, 1);
-                    }
-                  })
-                }
-              >
-                {side === "mine" ? "This device" : "Server"} ·{" "}
-                {describeVersion(c, side)}
-              </button>
-            ))}
-          </div>
-        ))}
-        <button type="button" className="btn spaced" onClick={signOut}>
-          <LogOut />
-          {demo ? "Leave demo" : "Sign out"}
-        </button>
       </section>
     </div>
   );
