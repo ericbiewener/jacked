@@ -17,6 +17,22 @@ pnpm dev
 
 For a local backend, put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.development.local`. Use the local API URL and publishable key from `pnpm exec supabase status`. The demo works without a backend. Docker runs the local database, auth, storage and Data API. The local Auth configuration supports a Google client through the environment variables in [config.jsonc](supabase/config.jsonc). Enable its Google provider to exercise local OAuth.
 
+## Android app
+
+The Capacitor app bundles the journal for offline use and shows a live rest countdown in the Android notification shade. On Android 16 and later, Jacked also requests a status-bar countdown during rests. Enable **Settings → Workout notifications** in Jacked, then complete a set with rest enabled. The status-bar timer follows the phone’s Live Updates setting for Jacked.
+
+To build and install the debug APK on a connected device, use JDK 21 or newer and the Android SDK with platform 37.0 and build tools 36.0.0.
+
+```sh
+pnpm install
+pnpm android:build
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Set `ANDROID_HOME` to the SDK directory for command-line builds. For Android Studio, run `pnpm android:sync` followed by `pnpm exec cap open android`. Sync again after web changes to refresh the bundled assets.
+
+Google sign-in opens in a browser tab and returns to the app using PKCE. Production Supabase Auth allows `dev.ebiewener.jacked://auth/callback`. For another Supabase project, add that exact URL under **Authentication → URL Configuration → Redirect URLs**. The local demo works offline on first launch. [Supabase mobile deep linking](https://supabase.com/docs/guides/auth/native-mobile-deep-linking)
+
 ## Production setup
 
 The Supabase project also serves [Felt](https://github.com/ericbiewener/felt). Felt uses the same Google provider, its own allowed redirect origin, and separate mood entries protected by owner and Google-session policies. This repository owns the shared database migration history and backups.

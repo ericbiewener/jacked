@@ -24,6 +24,11 @@ import {
   undo,
   workoutRecords,
 } from "../src/data/model";
+import {
+  applySupersetEdit,
+  exerciseBlocks,
+  moveExerciseBlock,
+} from "../src/data/supersets";
 import { saveWorkoutRoutine } from "../src/data/workout-routine";
 
 function fixture() {
@@ -37,6 +42,77 @@ function fixture() {
   return { s, exercise };
 }
 describe("workout journal", () => {
+  it("moves a superset together and keeps each occurrence's standalone timer preference", () => {
+    const { s, exercise } = fixture();
+    exercise.rest_seconds = 30;
+    const workout = start(s, null, 10);
+    const first = append(s, exercise, true, 11);
+    const single = append(s, exercise, false, 12);
+    const second = append(s, exercise, false, 13);
+    const rows = occurrences(s.data, workout);
+    const pair = [rows[0], rows[2]];
+    const unexpectedAddition = () => {
+      throw Error("Unexpected library addition");
+    };
+    applySupersetEdit(
+      rows,
+      [rows[0]],
+      { members: pair, restAfter: "first" },
+      unexpectedAddition,
+    );
+    expect(rows.map((o) => o.id)).toEqual([first, second, single]);
+    moveExerciseBlock(rows, single, first);
+    expect(occurrences(s.data, workout).map((o) => o.id)).toEqual([
+      single,
+      first,
+      second,
+    ]);
+    const log = (id: string, n: number, now: number) => {
+      s.local.sections[id].rows[n] = { weight: "10", amount: "8", unit: "lb" };
+      complete(s, id, n, false, now);
+    };
+    log(first, 1, 1000);
+    expect(s.local.timer?.end).toBe(31000);
+    log(second, 1, 2000);
+    expect(s.local.timer?.end).toBe(31000);
+    applySupersetEdit(rows, pair, null, unexpectedAddition);
+    log(first, 2, 3000);
+    expect(s.local.timer?.end).toBe(31000);
+    log(second, 2, 4000);
+    expect(s.local.timer?.end).toBe(34000);
+    expect(sets(s.data, first)).toHaveLength(2);
+    expect(sets(s.data, second)).toHaveLength(2);
+  });
+  it("keeps a routine's pairing when one partner was archived during a workout", () => {
+    const { s, exercise } = fixture();
+    const partner = newExercise("Row");
+    s.data.exercises[partner.id] = partner;
+    const workout = start(s, null, 10);
+    append(s, exercise, true, 11);
+    append(s, partner, true, 12);
+    const rows = occurrences(s.data, workout);
+    applySupersetEdit(
+      rows,
+      [rows[0]],
+      { members: rows, restAfter: rows[1].id },
+      () => {
+        throw Error("Unexpected library addition");
+      },
+    );
+    const routine = saveWorkoutRoutine(s, workout, {
+      kind: "create",
+      name: "Upper",
+    });
+    partner.archived = true;
+    const one = start(s, routine, 20);
+    expect(occurrences(s.data, one)).toHaveLength(1);
+    saveWorkoutRoutine(s, one, { kind: "update", routineId: routine });
+    partner.archived = false;
+    const next = start(s, routine, 30);
+    const blocks = exerciseBlocks(occurrences(s.data, next));
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].map((row) => row.superset_rest)).toEqual([null, true]);
+  });
   it("logs timer-ignored sets without changing an idle, running, or ended timer", () => {
     const { s, exercise } = fixture();
     start(s, null, 1);
@@ -169,6 +245,8 @@ describe("workout journal", () => {
         routine_id: r,
         exercise_id: e.id,
         default_sets: n,
+        superset_id: null,
+        superset_rest: null,
         ignore_rest_timer: n === 2,
         rank: n,
       };
@@ -221,6 +299,8 @@ describe("workout journal", () => {
         exercise_id: i === 1 ? archived.id : exercise.id,
         rank: i + 1,
         default_sets: count,
+        superset_id: null,
+        superset_rest: null,
         ignore_rest_timer: i === 2,
       };
       return id;
@@ -260,6 +340,8 @@ describe("workout journal", () => {
       exercise_id: exercise.id,
       rank: 7,
       default_sets: 1,
+      superset_id: null,
+      superset_rest: null,
       ignore_rest_timer: null,
     };
     const workoutId = start(s, null, 1);
@@ -286,6 +368,8 @@ describe("workout journal", () => {
         exercise_id: exercise.id,
         rank: 7,
         default_sets: null,
+        superset_id: null,
+        superset_rest: null,
         ignore_rest_timer: false,
       },
     ]);
@@ -378,6 +462,8 @@ it("preserves workouts started offline when the routine is deleted on another de
     exercise_id: exercise.id,
     rank: 1,
     default_sets: null,
+    superset_id: null,
+    superset_rest: null,
     ignore_rest_timer: false,
   };
   const base = structuredClone(s.data);

@@ -1,5 +1,6 @@
 import { v5 } from "uuid";
 import type { Database } from "./database.types";
+import { exerciseBlocks, restMember } from "./supersets";
 
 type Tables = Database["public"]["Tables"];
 export type Entity<T extends keyof Tables> = Omit<Tables[T]["Row"], "user_id">;
@@ -51,6 +52,7 @@ export interface Section {
   rows: Record<number, Draft>;
   history: Record<number, NonNullable<Draft["previous"]>>;
   collapsed: boolean;
+  supersetCollapsed?: boolean;
   hidden: boolean;
   tracking: Exercise["tracking"];
 }
@@ -134,14 +136,15 @@ export const whole = (s: string, min = 1) =>
   Number.isSafeInteger(Number(s)) &&
   Number(s) >= min &&
   Number(s) <= 2147483647;
-export function elapsed(d: Journal, id: string, now = Date.now()) {
+export function elapsed(d: Journal, id: string, liveUntil?: number) {
   const intervals = Object.values(d.intervals)
     .filter((i) => i.workout_id === id)
     .sort((a, b) => a.started_at - b.started_at);
   let total = 0,
     end = 0;
   for (const i of intervals) {
-    const stop = i.ended_at ?? now;
+    const stop = i.ended_at ?? liveUntil;
+    if (stop === undefined) continue;
     total += Math.max(0, stop - Math.max(i.started_at, end));
     end = Math.max(stop, end);
   }
@@ -248,6 +251,8 @@ export function append(
     workout_id: s.local.active,
     exercise_id: e.id,
     ignore_rest_timer: ignoreRestTimer,
+    superset_id: null,
+    superset_rest: null,
     rank: (order.at(-1)?.rank ?? 0) + 1,
     default_sets: null,
   };
@@ -265,13 +270,18 @@ export function start(s: SessionData, routine: string | null, now: number) {
     started_at: now,
   };
   resume(s, id, now);
-  for (const entry of routine ? entries(s.data, routine) : []) {
-    const e = s.data.exercises[entry.exercise_id];
-    if (!e.archived)
-      append(s, e, false, now, {
-        id: v5(entry.id, id),
-        ignoreRestTimer: entry.ignore_rest_timer ?? false,
-      });
+  const available = routine
+    ? entries(s.data, routine).filter(
+        (entry) => !s.data.exercises[entry.exercise_id].archived,
+      )
+    : [];
+  for (const entry of exerciseBlocks(available).flat()) {
+    const occ = append(s, s.data.exercises[entry.exercise_id], false, now, {
+      id: v5(entry.id, id),
+      ignoreRestTimer: entry.ignore_rest_timer ?? false,
+    });
+    s.data.occurrences[occ].superset_id = entry.superset_id ?? null;
+    s.data.occurrences[occ].superset_rest = entry.superset_rest ?? null;
   }
   return id;
 }
@@ -350,9 +360,16 @@ export function prepareCompletion(
   };
   const seconds =
     s.data.exercises[o.exercise_id].rest_seconds ?? prefs(s).rest_seconds;
+  const group = o.superset_id
+    ? occurrences(s.data, o.workout_id).filter(
+        (member) => member.superset_id === o.superset_id,
+      )
+    : [];
+  const startRest =
+    group.length > 1 ? restMember(group)?.id === occ : !o.ignore_rest_timer;
   return {
     record,
-    deadline: o.ignore_rest_timer ? null : now + seconds * 1000,
+    deadline: startRest ? now + seconds * 1000 : null,
   };
 }
 export function applyCompletion(s: SessionData, event: Completion) {

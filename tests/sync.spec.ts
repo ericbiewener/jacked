@@ -228,6 +228,17 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await first.page.reload();
     await expect(heading.locator("small")).toHaveText("Neutral grip");
     await expect(first.page.locator(".logged")).toHaveCount(1);
+    // Group the recorded occurrence with a second copy of the library exercise offline.
+    await first.page.getByLabel("Options for Test press").click();
+    await first.page.getByRole("menuitem", { name: "Create superset" }).click();
+    const group = first.page.getByRole("dialog", { name: "Create superset" });
+    await group
+      .getByRole("button", { name: "Test press", exact: true })
+      .click();
+    await group
+      .getByLabel("Rest after")
+      .selectOption({ label: "2. Test press" });
+    await group.getByRole("button", { name: "Save superset" }).click();
     await first.page
       .getByRole("button", { name: "Finish Workout", exact: true })
       .click();
@@ -251,10 +262,14 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .poll(async () => Object.keys((await read()).completed_sets).length)
       .toBe(2);
     const syncedOccurrences = Object.values((await read()).occurrences);
-    expect(syncedOccurrences).toHaveLength(2);
-    expect(
-      syncedOccurrences.find((row) => row.id !== o)?.ignore_rest_timer,
-    ).toBe(true);
+    const pair = syncedOccurrences
+      .filter((row) => row.id !== o)
+      .sort((a, b) => a.rank - b.rank);
+    expect(pair).toHaveLength(2);
+    expect(pair.every((row) => row.ignore_rest_timer)).toBe(true);
+    expect(pair[0].superset_id).toBeTruthy();
+    expect(pair[1].superset_id).toBe(pair[0].superset_id);
+    expect(pair.map((row) => row.superset_rest)).toEqual([null, true]);
     // Delete the second session offline and check the entire persisted journal after reconnect.
     await first.ctx.setOffline(true);
     await nav.getByRole("button", { name: "Saved", exact: true }).click();
@@ -284,14 +299,20 @@ test("private Data API and two offline devices reconcile records and conflicts",
     expect(remaining.exercises[e.id].subtitle).toBe("Neutral grip");
     const [routine] = Object.values(remaining.routines);
     expect(routine.name).toBe("Travel press");
-    expect(Object.values(remaining.routine_entries)).toEqual([
-      expect.objectContaining({
+    const template = Object.values(remaining.routine_entries).sort(
+      (a, b) => a.rank - b.rank,
+    );
+    expect(template).toHaveLength(2);
+    for (const entry of template) {
+      expect(entry).toMatchObject({
         routine_id: routine.id,
         exercise_id: e.id,
         default_sets: null,
         ignore_rest_timer: true,
-      }),
-    ]);
+        superset_id: pair[0].superset_id,
+      });
+    }
+    expect(template.map((entry) => entry.superset_rest)).toEqual([null, true]);
 
     // A phone can report online while its expired session is still refreshing.
     await saved.getByRole("button", { name: /Options for/ }).click();

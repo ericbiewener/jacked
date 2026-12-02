@@ -1,5 +1,37 @@
 import { expect, test } from "@playwright/test";
 
+test("saved duration stays fixed until a resumed workout finishes", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the local demo" }).click();
+  const saved = page.locator(".saved-item").filter({ hasText: "Upper body" });
+  await expect(saved).toContainText("9 sets · 42:00");
+  await saved.getByRole("button", { name: /Options for/ }).click();
+  await page.getByRole("menuitem", { name: "Resume" }).click();
+  const timer = page.getByRole("timer", { name: "Elapsed time" });
+  await expect(timer).toHaveText("42:00 elapsed");
+  await page.clock.setFixedTime(new Date("2026-12-02T12:05:00Z"));
+  await expect(timer).toHaveText("47:00 elapsed");
+
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await nav.getByRole("button", { name: "Saved", exact: true }).click();
+  await expect(saved).toContainText("9 sets · 42:00");
+  await nav.getByRole("button", { name: "Workout", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Finish Workout", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Finish workout?" })
+    .getByRole("button", { name: "Finish workout", exact: true })
+    .click();
+  await expect(saved).toContainText("9 sets · 47:00");
+  await page.clock.setFixedTime(new Date("2026-12-03T12:00:00Z"));
+  await page.reload();
+  await expect(saved).toContainText("9 sets · 47:00");
+});
+
 test("routine entries and Quick Add control the rest timer independently", async ({
   page,
 }) => {
@@ -345,24 +377,21 @@ test("one tagged workout notification follows rest changes and closes when the w
         await (
           await navigator.serviceWorker.ready
         ).getNotifications({ tag: "jacked-workout" })
-      ).map((n) => n.body),
+      ).map(({ title, body, icon }) => ({ title, body, icon })),
     );
+  const workoutActive = [{ title: "Workout active", body: "", icon: "" }];
   await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
-  await expect
-    .poll(notifications)
-    .toEqual([expect.stringContaining("Workout active")]);
+  await expect.poll(notifications).toEqual(workoutActive);
   const first = page.locator(".exercise-card").first();
   await first.getByLabel("Complete set 1").click();
   await expect
     .poll(notifications)
-    .toEqual([expect.stringContaining("Rest ends at")]);
+    .toMatchObject([{ body: expect.stringContaining("Rest ends at") }]);
   const before = await notifications();
   await page.getByRole("button", { name: "+15s" }).click();
   await expect.poll(notifications).not.toEqual(before);
   await page.getByRole("button", { name: "Skip", exact: true }).click();
-  await expect
-    .poll(notifications)
-    .toEqual([expect.stringContaining("Workout active")]);
+  await expect.poll(notifications).toEqual(workoutActive);
   await page
     .getByRole("button", { name: "Finish Workout", exact: true })
     .click();

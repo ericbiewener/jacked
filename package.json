@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/service-worker.mjs",
+    "android:sync": "pnpm build && cap sync android",
+    "android:build": "pnpm android:sync && cd android && ./gradlew assembleDebug",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -28,6 +30,10 @@
   },
   "packageManager": "pnpm@12.23.0",
   "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.0",
+    "@capacitor/browser": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
     "@fontsource-variable/doto": "^5.3.0",
     "@fontsource-variable/urbanist": "^5.3.0",
     "@supabase/supabase-js": "^2.119.2",
@@ -40,6 +46,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
+    "@capacitor/cli": "^9.0.0",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

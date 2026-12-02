@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { androidApp, authCallback } from "../native";
 import type { Database } from "./database.types";
 
 const url = import.meta.env.VITE_SUPABASE_URL,
@@ -34,9 +35,16 @@ export async function signInWithGoogle() {
     throw Error(
       "Google sign-in is still being configured. The local demo is available.",
     );
-  const { error } = await backend.auth.signInWithOAuth({
+  const { data, error } = await backend.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: window.location.origin },
+    options: {
+      redirectTo: androidApp ? authCallback : window.location.origin,
+      skipBrowserRedirect: androidApp,
+    },
   });
   if (error) throw error;
+  if (androidApp) {
+    const { Browser } = await import("@capacitor/browser");
+    await Browser.open({ url: data.url });
+  }
 }

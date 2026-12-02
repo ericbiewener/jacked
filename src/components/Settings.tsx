@@ -3,6 +3,7 @@ import { Switch } from "radix-ui";
 import { useMemo, useState } from "react";
 import { type Conflict, diff, resolve } from "../data/merge";
 import { changeUnit, prefs, type Unit, whole } from "../data/model";
+import { androidApp } from "../native";
 import { dateLabel, useUI } from "./shared";
 export function Settings({
   permission,
@@ -25,7 +26,10 @@ export function Settings({
     [demo, s.base, s.data],
   );
   function syncStatus() {
-    if (demo) return "This sample journal is stored in this browser tab.";
+    if (demo)
+      return androidApp
+        ? "This sample journal is stored on this device."
+        : "This sample journal is stored in this browser tab.";
     if (store.message) return store.message;
     if (s.conflicts.length) return "Review sync conflicts.";
     if (!navigator.onLine) return "Offline. Changes will sync when connected.";
@@ -236,13 +240,14 @@ export function Settings({
       <section className="panel">
         <h2>Workout notifications</h2>
         <p>
-          Return to your active workout from the notification and see when your
-          rest ends.
+          {androidApp
+            ? "See your live rest countdown in the notification and tap it to return to your workout."
+            : "Return to your active workout from the notification and see when your rest ends."}
         </p>
         <div className="setting-row">
           <small>
             Permission ·{" "}
-            {permission === "default" ? "Not requested" : permission}
+            {permission === "default" ? "Ready to enable" : permission}
           </small>
           {permission === "default" && (
             <button type="button" className="btn" onClick={requestPermission}>
@@ -253,8 +258,9 @@ export function Settings({
         </div>
         {permission === "denied" && (
           <small>
-            To enable notifications, change this site's permissions in your
-            browser.
+            {androidApp
+              ? "To enable workout notifications, open Android Settings → Apps → Jacked → Notifications."
+              : "To enable notifications, change this site's permissions in your browser."}
           </small>
         )}
       </section>

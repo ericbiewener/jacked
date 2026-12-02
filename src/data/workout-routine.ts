@@ -6,6 +6,7 @@ import {
   occurrences,
   type SessionData,
 } from "./model";
+import { exerciseBlocks, ungroup } from "./supersets";
 
 export type RoutineChoice =
   | { kind: "skip" }
@@ -60,6 +61,8 @@ export function saveWorkoutRoutine(
       routine_id: routineId,
       exercise_id: o.exercise_id,
       ignore_rest_timer: o.ignore_rest_timer ?? false,
+      superset_id: o.superset_id ?? null,
+      superset_rest: o.superset_rest ?? null,
       rank: i + 1,
       default_sets: null,
     };
@@ -73,6 +76,9 @@ export function saveWorkoutRoutine(
     else if (cursor < next.length) updated.push(next[cursor++]);
   }
   updated.push(...next.slice(cursor));
+  for (const block of exerciseBlocks(updated)) {
+    if (block.length === 1 && block[0].superset_id) ungroup(block);
+  }
   const sameOrder =
     template.length === updated.length &&
     template.every((e, i) => e.id === updated[i].id);

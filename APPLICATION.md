@@ -206,7 +206,7 @@ Upon completion:
 - Resolve the final values and persist a completed set for this occurrence immediately, or queue it durably when offline.
 - Record its set number and completion time.
 - Show the row as completed.
-- Start the rest timer automatically unless this occurrence is marked **Ignore rest timer**.
+- Apply the rest setting for this exercise or its superset (section 7.1).
 - Do not require subsequent workout submission.
 
 Completing the same row twice, rapid tapping, re-rendering, or retrying synchronization must not create duplicate records or trigger duplicate rest timers.
@@ -250,10 +250,14 @@ The first-use default is 90 seconds. The user can change it in Settings.
 
 Each routine entry has an **Ignore rest timer** checkbox, initially off. Quick Add starts with it on. The choice applies to that occurrence, including when the workout is resumed or saved as a routine.
 
+In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. The card shows one round at a time with one set per exercise. Completing the round opens the next one. Earlier rounds remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets and individual timer preferences.
+
+A superset’s **Rest after** defaults to the first exercise in each round. Choose another member or **Off** in the superset editor. Only the chosen member starts rest, using its exercise-specific duration or the global default. Logging the other members leaves the current countdown running. The grouping and rest choice carry over when resuming a workout, saving it as a routine, or duplicating a routine.
+
 ### 7.2 Timer behavior
 
-- For an exercise marked **Ignore rest timer**, log its sets and leave the current timer and its alert alone.
-- For other exercises, start automatically upon a set transitioning from incomplete to complete, regardless of whether completion came from the checkbox or manual entry of both values.
+- For a standalone exercise marked **Ignore rest timer**, log its sets and leave the current timer and its alert alone.
+- For a timer-enabled exercise, start automatically upon a set transitioning from incomplete to complete, regardless of whether completion came from the checkbox or manual entry of both values.
 - Start even if the user is offline; synchronization must not delay it.
 - Use one active rest countdown at a time. Completing another timer-enabled set replaces the countdown using that set's applicable duration.
 - Keep the countdown visible within the app, regardless of which exercise the user is viewing.

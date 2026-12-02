@@ -20,7 +20,7 @@ import { Saved, TimerBar, WorkoutView } from "./components/Workout";
 import { useWorkoutActions } from "./components/workout-actions";
 import type { Page } from "./data/model";
 import { JournalStore, type Snapshot } from "./data/store";
-import { permission, unlockAudio, useDevice } from "./device";
+import { notificationPermission, unlockAudio, useDevice } from "./device";
 
 const tabs = [
   { name: "Workout", short: "Workout", icon: Dumbbell },
@@ -98,7 +98,7 @@ export default function Journal({
     [now, setNow] = useState(Date.now),
     [notice, error] = useState(""),
     [detail, setDetail] = useState<string | null>(null),
-    [perm, setPerm] = useState(permission);
+    [perm, setPerm] = useState("checking");
   const [question, setQuestion] = useState<{
     title: string;
     description: string;
@@ -136,21 +136,28 @@ export default function Journal({
     },
     [run],
   );
+  const openRequestedWorkout = useCallback(() => {
+    if (store.snapshot && new URLSearchParams(location.search).has("workout")) {
+      nav("Workout");
+      history.replaceState(null, "", "/");
+    }
+  }, [store, nav]);
   const open = useCallback(() => {
     error("");
     void store
       .open()
-      .then(() => {
-        if (new URLSearchParams(location.search).has("workout")) {
-          nav("Workout");
-          history.replaceState(null, "", "/");
-        }
-      })
+      .then(openRequestedWorkout)
       .catch((e) => error(e.message));
-  }, [store, nav]);
+  }, [store, openRequestedWorkout]);
   useEffect(() => {
     const unsub = store.listen(refresh);
     open();
+    const refreshPermission = () => {
+      void notificationPermission()
+        .then(setPerm)
+        .catch(() => setPerm("unavailable"));
+    };
+    refreshPermission();
     const retry = () => {
         refresh();
         store.schedule();
@@ -158,7 +165,7 @@ export default function Journal({
       visibility = () => {
         if (document.visibilityState === "visible") {
           setNow(Date.now());
-          setPerm(permission());
+          refreshPermission();
           retry();
         }
       };
@@ -166,6 +173,7 @@ export default function Journal({
       if (event.data?.type === "open-workout") nav("Workout");
     };
     window.addEventListener("online", retry);
+    window.addEventListener("open-workout", openRequestedWorkout);
     window.addEventListener("offline", refresh);
     document.addEventListener("visibilitychange", visibility);
     navigator.serviceWorker?.addEventListener("message", openWorkout);
@@ -179,13 +187,14 @@ export default function Journal({
       store.close();
       unsub();
       window.removeEventListener("online", retry);
+      window.removeEventListener("open-workout", openRequestedWorkout);
       window.removeEventListener("offline", refresh);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pointerdown", unlockAudio);
       window.removeEventListener("keydown", unlockAudio);
       navigator.serviceWorker?.removeEventListener("message", openWorkout);
     };
-  }, [store, nav, open]);
+  }, [store, nav, open, openRequestedWorkout]);
   const s = store.snapshot;
   useDevice(s, store, now, perm);
   if (!s)
@@ -268,7 +277,7 @@ export default function Journal({
               permission={perm}
               requestPermission={async () => {
                 try {
-                  setPerm(await Notification.requestPermission());
+                  setPerm(await notificationPermission(true));
                 } catch (e) {
                   error((e as Error).message);
                 }
