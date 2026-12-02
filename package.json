@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build && node scripts/service-worker.mjs",
     "android:sync": "pnpm build && cap sync android",
     "android:build": "pnpm android:sync && cd android && ./gradlew assembleDebug",
+    "android:upload": "pnpm android:build && python3 scripts/upload-apk.py Jacked",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",

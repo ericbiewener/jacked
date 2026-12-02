@@ -285,11 +285,18 @@ export function start(s: SessionData, routine: string | null, now: number) {
   }
   return id;
 }
-function draftWeightKg(row: Draft) {
-  if (!row.weight.trim()) return row.previous?.weight_kg;
+export function suggestedWeightKg(view: Section, row: Draft) {
+  // The history snapshot's integer keys enumerate in set-number order.
+  return (
+    Object.values(view.history ?? {}).at(-1)?.weight_kg ??
+    row.previous?.weight_kg
+  );
+}
+function draftWeightKg(view: Section, row: Draft) {
+  if (!row.weight.trim()) return suggestedWeightKg(view, row);
   if (validWeight(row.weight)) return kilograms(Number(row.weight), row.unit);
 }
-export function addSetRow(s: SessionData, occ: string) {
+export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
   const view = s.local.sections[occ];
   if (!view) return;
   const lastRecord = sets(s.data, occ).at(-1);
@@ -301,14 +308,32 @@ export function addSetRow(s: SessionData, occ: string) {
   const weightKg =
     lastRecord?.set_number === lastNumber
       ? lastRecord.weight_kg
-      : draft && draftWeightKg(draft);
+      : draft && draftWeightKg(view, draft);
   const unit = prefs(s).unit;
-  view.rows[lastNumber + 1] = {
+  const n = setNumber ?? lastNumber + 1;
+  view.rows[n] = {
     weight: weightKg == null ? "" : displayWeight(weightKg, unit),
     unit,
     amount: "",
-    previous: view.history?.[lastNumber + 1],
+    previous: view.history?.[n],
   };
+}
+
+export function supersetRounds(s: SessionData, members: Occurrence[]) {
+  const visible = members.filter(
+    (o) => s.local.sections[o.id] && !s.local.sections[o.id].hidden,
+  );
+  const completed = visible.map(
+    (o) => new Set(sets(s.data, o.id).map((r) => r.set_number)),
+  );
+  const last = Math.max(
+    1,
+    ...completed.flatMap((rounds) => [...rounds]),
+    ...visible.flatMap((o) =>
+      Object.keys(s.local.sections[o.id].rows).map(Number),
+    ),
+  );
+  return { visible, completed, last };
 }
 export interface Completion {
   record: SetRecord;
@@ -334,7 +359,7 @@ export function prepareCompletion(
   )
     return;
   if (!manual && (!row.weight.trim() || !row.amount.trim())) return;
-  const weight = draftWeightKg(row);
+  const weight = draftWeightKg(view, row);
   const amount = row.amount.trim()
     ? whole(row.amount)
       ? Number(row.amount)

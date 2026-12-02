@@ -147,7 +147,7 @@ The workout screen must support fast one-handed use on a phone: large tap target
 
 ### 6.3 Initial set count
 
-- Create rows from 1 through the highest recorded set number in the performance selected in section 6.4. If only sets 1 and 3 were completed, show three rows and leave row 2 blank.
+- Create rows from 1 through the highest recorded set number in the performance selected in section 6.4. If only sets 1 and 3 were completed, show three rows. Row 2 suggests the weight from set 3 and leaves reps or duration blank.
 - Start with one blank row when the exercise has no matching history.
 - A user can add or remove rows on the current workout at any time, without altering the routine template.
 
@@ -159,7 +159,7 @@ Routine entries and Quick Add use the same history lookup when adding an exercis
 2. Keep only completed sets for the same library exercise and tracking type. Select the workout with the latest start time among those with a match.
 3. In that workout, select the occurrence with the latest matching set completion time. Use its matching sets as the historical defaults. A later correction preserves the set's original completion time.
 
-Match its recorded sets by set number. Display the previous weight and reps/duration for each matching row as placeholder-style suggested values. These values are also valid implicit defaults; they are not merely decorative hints.
+Use the weight from the highest-numbered completed set in that occurrence for every row. Match reps or duration by set number. Display these suggestions as placeholders and accept them when the user taps the completion button.
 
 For example, if the previous bench press performance consisted of:
 
@@ -172,15 +172,14 @@ then starting the exercise again should display:
 
 | Set | Weight input (default visible) | Reps input (default visible) | Complete |
 | --- | ---: | ---: | --- |
-| 1 | 100 | 10 | ☐ |
+| 1 | 80 | 10 | ☐ |
 | 2 | 80 | 6 | ☐ |
 
-- The second set must show 80 lb and 6 reps, not the values of the previous first set.
 - A different routine containing bench press must display the same latest bench press history.
 - The user can override either default by entering a new value.
-- If no prior matching set exists, show empty fields rather than fabricating history.
+- If the exercise has no matching performance, start with both fields empty.
 - Fetch/snapshot previous performance defaults before the current performance starts so that completing set 1 does not overwrite the historical reference for set 2.
-- For an additional set row beyond the previous set count, do not imply that it has historical values when it does not.
+- When the user adds another set, copy the preceding row’s weight and leave reps or duration empty.
 
 A number explicitly entered by the user takes precedence over the displayed historical default for that field.
 
@@ -250,7 +249,7 @@ The first-use default is 90 seconds. The user can change it in Settings.
 
 Each routine entry has an **Ignore rest timer** checkbox, initially off. Quick Add starts with it on. The choice applies to that occurrence, including when the workout is resumed or saved as a routine.
 
-In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. The card shows one round at a time with one set per exercise. Completing the round opens the next one. Earlier rounds remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets and individual timer preferences.
+In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. The card shows one round at a time with one set per exercise. The initial round count uses the highest set number from any member’s matching history and defaults to one. Completing a round opens the next planned round. The final round stays visible when complete. **Add round** opens an extra round for all members. Earlier rounds remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets and individual timer preferences.
 
 A superset’s **Rest after** defaults to the first exercise in each round. Choose another member or **Off** in the superset editor. Only the chosen member starts rest, using its exercise-specific duration or the global default. Logging the other members leaves the current countdown running. The grouping and rest choice carry over when resuming a workout, saving it as a routine, or duplicating a routine.
 
@@ -404,8 +403,8 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 
 1. **Account isolation:** A user signs in with Google, creates an exercise and routine, and sees them after reopening the app. Another account cannot access either.
 2. **Exercise reuse:** Bench press appears in two routines. Sets logged through the first are the defaults when performing it through the second.
-3. **Historical set matching:** The previous performance was 100 lb × 10 and 80 lb × 6. The respective two new rows display exactly those values.
-4. **One-tap completion:** Tap the first row's checkbox without typing. It records 100 lb × 10, marks the row complete, and starts the rest timer.
+3. **Historical set matching.** The previous performance was 100 lb × 10 and 80 lb × 6. The new rows suggest 80 lb × 10 and 80 lb × 6.
+4. **One-tap completion.** Tap the first row's checkbox without typing. It records 80 lb × 10, marks the row complete, and starts the rest timer.
 5. **Partial override:** Change the second row to 85 lb, leave its reps default at 6, and tap completion. The record is 85 lb × 6.
 6. **Automatic completion:** Enter and commit a valid weight and reps for a new row. The set logs automatically once both values are entered, with no duplicate insert.
 7. **Timed exercise:** Record a 25 lb plank for 45 seconds. The row uses duration, not reps. Next time, the historical weight and duration are available for one-tap completion.
@@ -426,7 +425,7 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 22. **Workout duration.** Start a workout on Monday, background and reload the app, and clear the workout at 40 minutes. On Tuesday, open history and correct a set. Verify the duration still reads 40 minutes. Resume from Saved workouts, clear after five more minutes, and verify the same workout shows 45 minutes after sync and reload.
 23. **Repeated exercise entries.** Start a workout with bench press and row, then quick-add bench press again. Record 100 lb × 10 as set 1 of the first bench press and 80 lb × 6 as set 1 of the second. Move the second bench press to the top, clear the workout, and resume it. Verify the order is bench press (80 lb × 6), bench press (100 lb × 10), row. Both bench press entries retain their own set 1, and row retains its place with no completed sets.
 24. **Hidden and archived exercises.** Hide an occurrence with a recorded set and reload. It stays hidden. Clear and resume the workout to see it again with its original set. Archive the library exercise. Verify the routine editor flags it, starting the routine skips it, Quick Add omits it, and the saved workout still displays it.
-25. **Partial and offline history.** Complete only sets 1 and 3 of an exercise offline. Start a later workout with the same exercise while still offline. Verify rows 1 and 3 show their respective suggestions and row 2 is blank. After switching the exercise from repetitions to timed, verify suggestions come from earlier timed sets if available and are blank otherwise.
+25. **Partial and offline history.** Complete only sets 1 and 3 of an exercise offline. Start a later workout with the same exercise while still offline. All three rows suggest the weight from set 3. Rows 1 and 3 suggest their respective reps and row 2 leaves reps blank. After switching the exercise from repetitions to timed, verify suggestions come from earlier timed sets if available and are blank otherwise.
 26. **Multiple devices.** Record a set on one device and sync. On a second device, open the saved workout and verify the recorded set is available while draft inputs and the first device's rest countdown stay local. Edit the weight on one device and reps on the other while offline. Reconnect and verify both edits survive. Repeat with different edits to weight and verify the user can resolve the conflict.
 27. **Workout with zero sets.** Start a routine, clear it before logging any sets, and find it in Saved workouts. Resume it and verify the original workout ID, exercise occurrences, and order.
 

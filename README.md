@@ -29,6 +29,8 @@ pnpm android:build
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+With the phone’s FTP server running, use `pnpm android:upload` to build the debug APK and upload it to the phone’s FTP root as `Jacked-<version>.apk`. The script uses Python 3, connects anonymously to `192.168.0.138:2221`, and verifies the uploaded file with SHA-256. Set `APK_FTP_HOST` or `APK_FTP_PORT` if the address changes.
+
 Set `ANDROID_HOME` to the SDK directory for command-line builds. For Android Studio, run `pnpm android:sync` followed by `pnpm exec cap open android`. Sync again after web changes to refresh the bundled assets.
 
 Google sign-in opens in a browser tab and returns to the app using PKCE. Production Supabase Auth allows `dev.ebiewener.jacked://auth/callback`. For another Supabase project, add that exact URL under **Authentication → URL Configuration → Redirect URLs**. The local demo works offline on first launch. [Supabase mobile deep linking](https://supabase.com/docs/guides/auth/native-mobile-deep-linking)

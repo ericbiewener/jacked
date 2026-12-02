@@ -236,6 +236,28 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
   await page.getByRole("button", { name: "Save correction" }).click();
   await expect(card.locator(".logged").first()).toContainText("95");
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Finish Workout", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Finish workout?" })
+    .getByRole("button", { name: "Finish workout", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  for (const n of [1, 2, 3]) {
+    await expect(card.getByLabel(`Set ${n} weight in lb`)).toHaveAttribute(
+      "placeholder",
+      "0",
+    );
+  }
+  await expect(card.getByLabel("Set 1 reps")).toHaveAttribute(
+    "placeholder",
+    "12",
+  );
+  await expect(card.getByLabel("Set 2 reps")).toHaveAttribute(
+    "placeholder",
+    "9",
+  );
   expect(errors).toEqual([]);
 });
 test("edits exercises and routines and uses timed rows", async ({ page }) => {

@@ -21,6 +21,7 @@ import {
   type SessionData,
   sets,
   start,
+  supersetRounds,
   undo,
   workoutRecords,
 } from "../src/data/model";
@@ -42,6 +43,22 @@ function fixture() {
   return { s, exercise };
 }
 describe("workout journal", () => {
+  it("plans one superset round with no history and uses the highest set number across members", () => {
+    const { s, exercise } = fixture();
+    const partner = newExercise("Row");
+    s.data.exercises[partner.id] = partner;
+    const first = start(s, null, 10);
+    append(s, exercise, true, 11);
+    const row = append(s, partner, true, 12);
+    expect(supersetRounds(s, occurrences(s.data, first)).last).toBe(1);
+
+    s.local.sections[row].rows[3] = { weight: "45", amount: "8", unit: "lb" };
+    complete(s, row, 3, true, 13);
+    const next = start(s, null, 20);
+    append(s, exercise, true, 21);
+    append(s, partner, true, 22);
+    expect(supersetRounds(s, occurrences(s.data, next)).last).toBe(3);
+  });
   it("moves a superset together and keeps each occurrence's standalone timer preference", () => {
     const { s, exercise } = fixture();
     exercise.rest_seconds = 30;
@@ -163,7 +180,7 @@ describe("workout journal", () => {
     addSetRow(s, occ);
     expect(rows[4]).toMatchObject({ weight: "32.5", amount: "", unit: "kg" });
   });
-  it("snapshots the latest matching occurrence by completion time, keeps holes, and uses per-field defaults", () => {
+  it("uses the final set's weight and each set's own reps from the latest matching occurrence", () => {
     const { s, exercise: e } = fixture(),
       w = start(s, null, 10);
     const a = append(s, e, false, 11),
@@ -179,8 +196,8 @@ describe("workout journal", () => {
       complete(s, o, n, false, time);
     }
     log(a, 1, "300", "20", 30);
-    log(b, 1, "100", "10", 25);
     log(b, 3, "80", "6", 40);
+    log(b, 1, "100", "10", 45);
     move(occurrences(s.data, w), b, -1);
     expect(occurrences(s.data, w).map((o) => o.id)).toEqual([b, a]);
     finishWorkout(s, 50);
@@ -192,8 +209,11 @@ describe("workout journal", () => {
     complete(s, c, 1, false, 110);
     expect(sets(s.data, c)).toHaveLength(0);
     complete(s, c, 1, true, 112);
-    expect(sets(s.data, c)[0].weight_kg).toBe(kilograms(100, "lb"));
-    expect(s.local.sections[c].rows[2].previous).toBeUndefined();
+    expect(sets(s.data, c)[0]).toMatchObject({
+      weight_kg: kilograms(80, "lb"),
+      amount: 10,
+    });
+    expect(() => complete(s, c, 2, true, 113)).toThrow(/reps or seconds/);
     s.local.sections[c].rows[3].weight = "85";
     complete(s, c, 3, true, 120);
     const saved = sets(s.data, c)[1];
@@ -210,6 +230,13 @@ describe("workout journal", () => {
     expect(s.local.timer).toBeNull();
     complete(s, c, 3, true, 170);
     expect(sets(s.data, c)[0].id).toBe(saved.id);
+    s.local.sections[c].rows[2].amount = "8";
+    complete(s, c, 2, true, 180);
+    expect(sets(s.data, c)[0]).toMatchObject({
+      set_number: 2,
+      weight_kg: kilograms(80, "lb"),
+      amount: 8,
+    });
   });
   it("rejects invalid explicit inputs, accepts bodyweight timed sets, preserves historical tracking", () => {
     const { s, exercise: e } = fixture();

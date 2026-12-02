@@ -26,6 +26,8 @@ import {
   type SetRecord,
   setId,
   sets,
+  suggestedWeightKg,
+  supersetRounds,
   undo,
 } from "../data/model";
 import {
@@ -110,7 +112,8 @@ function DraftRow({
   inRound: boolean;
 }) {
   const { s, run, store, error } = useUI(),
-    unit = prefs(s).unit;
+    unit = prefs(s).unit,
+    suggestedWeight = suggestedWeightKg(s.local.sections[o.id], draft);
   const weightInput = useRef<HTMLInputElement>(null),
     amountInput = useRef<HTMLInputElement>(null);
   const change = (field: "weight" | "amount", value: string) =>
@@ -143,7 +146,7 @@ function DraftRow({
         onFocus={(e) => e.currentTarget.select()}
         defaultValue={draft.weight}
         placeholder={
-          draft.previous ? displayWeight(draft.previous.weight_kg, unit) : "—"
+          suggestedWeight == null ? "—" : displayWeight(suggestedWeight, unit)
         }
         onChange={(e) => change("weight", e.target.value)}
         onBlur={() => commit(false)}
@@ -410,27 +413,31 @@ function SupersetCard({
 }) {
   const { s, detail, run } = useUI();
   const [review, setReview] = useState<number | null>(null);
-  const visible = members.filter(
-    (o) => s.local.sections[o.id] && !s.local.sections[o.id].hidden,
-  );
+  const { visible, completed, last } = supersetRounds(s, members);
   const sectionId = visible[0].id;
-  const collapsed = s.local.sections[sectionId].supersetCollapsed ?? false;
-  const completed = visible.map(
-    (o) => new Set(sets(s.data, o.id).map((r) => r.set_number)),
-  );
+  const collapsed = s.local.sections[sectionId].supersetCollapsed ?? true;
   let current = 1;
-  while (completed.every((rounds) => rounds.has(current))) current++;
-  const last = Math.max(
-    current,
-    ...completed.flatMap((rounds) => [...rounds]),
-    ...visible.flatMap((o) =>
-      Object.keys(s.local.sections[o.id].rows).map(Number),
-    ),
-  );
+  while (current <= last && completed.every((rounds) => rounds.has(current)))
+    current++;
   const round = Math.min(review ?? current, last);
   const next = completed.findIndex((rounds) => !rounds.has(round));
   const trigger = restMember(members);
   const navigate = (n: number) => setReview(n === current ? null : n);
+  async function addRound() {
+    let added: number | undefined;
+    const saved = await run((f) => {
+      const { workout_id, superset_id } = members[0];
+      if (f.local.active !== workout_id) return;
+      const group = occurrences(f.data, workout_id).filter(
+        (o) => o.superset_id === superset_id,
+      );
+      if (group.length < 2) return;
+      const plan = supersetRounds(f, group);
+      added = plan.last + 1;
+      for (const o of plan.visible) addSetRow(f, o.id, added);
+    }, false);
+    if (saved && added !== undefined) navigate(added);
+  }
   return (
     <article className="exercise-card superset-card" aria-label="Superset">
       <div className="exercise-head">
@@ -442,7 +449,9 @@ function SupersetCard({
             run((f) => {
               const section = f.local.sections[sectionId];
               if (section)
-                section.supersetCollapsed = !section.supersetCollapsed;
+                section.supersetCollapsed = !(
+                  section.supersetCollapsed ?? true
+                );
             }, false)
           }
         >
@@ -467,7 +476,9 @@ function SupersetCard({
       {!collapsed && (
         <div className="set-table">
           <div className="round-nav">
-            <strong aria-live="polite">Round {round}</strong>
+            <strong aria-live="polite">
+              Round {round} of {last}
+            </strong>
             <button
               type="button"
               className="icon"
@@ -515,6 +526,10 @@ function SupersetCard({
               </section>
             );
           })}
+          <button type="button" className="add-row" onClick={addRound}>
+            <Plus size={16} />
+            Add round
+          </button>
         </div>
       )}
     </article>
@@ -761,6 +776,12 @@ export function WorkoutView() {
                   return f.data.occurrences[member.id];
                 },
               );
+              if (group.length === 1 && edit) {
+                for (const member of edit.members) {
+                  const section = f.local.sections[member.id];
+                  if (section) delete section.supersetCollapsed;
+                }
+              }
             })
           }
         />
