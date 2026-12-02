@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { prefs } from "./data/model";
 import type { JournalStore, Snapshot } from "./data/store";
+import { androidApp, workoutNotification } from "./native";
 
 let audio: AudioContext | undefined;
 export function unlockAudio() {
@@ -28,12 +29,21 @@ function chime() {
   }
 }
 export async function dismissNotification() {
+  if (androidApp) return workoutNotification.sync({});
   if (!("serviceWorker" in navigator)) return;
   const r = await navigator.serviceWorker.getRegistration();
   for (const n of (await r?.getNotifications({ tag: "jacked-workout" })) ?? [])
     n.close();
 }
-export function permission() {
+export async function notificationPermission(request = false) {
+  if (androidApp) {
+    const { display } = request
+      ? await workoutNotification.requestPermissions()
+      : await workoutNotification.checkPermissions();
+    return display.startsWith("prompt") ? "default" : display;
+  }
+  if (request && "Notification" in window)
+    return Notification.requestPermission();
   return "Notification" in window ? Notification.permission : "unsupported";
 }
 export function useDevice(
@@ -91,6 +101,20 @@ export function useDevice(
   const end = timer?.end,
     alerted = timer?.alerted;
   useEffect(() => {
+    if (active === undefined || notifications === "checking") return;
+    if (androidApp) {
+      void workoutNotification
+        .sync(
+          active
+            ? {
+                title: name || "Workout active",
+                end: alerted ? undefined : end,
+              }
+            : {},
+        )
+        .catch(console.error);
+      return;
+    }
     if (notifications !== "granted" || !("serviceWorker" in navigator)) return;
     let live = true;
     void (async () => {
@@ -100,17 +124,16 @@ export function useDevice(
         await dismissNotification();
         return;
       }
-      await reg.showNotification(name || "Workout active", {
+      const restBody =
+        end && !alerted
+          ? `Rest ends at ${new Date(end).toLocaleTimeString()}. Tap to open your workout.`
+          : alerted
+            ? "Rest ended. Your workout is active."
+            : undefined;
+      await reg.showNotification((restBody && name) || "Workout active", {
         tag: "jacked-workout",
-        icon: "/icon-192.png",
-        body:
-          end && !alerted
-            ? "Rest ends at " +
-              new Date(end).toLocaleTimeString() +
-              ". Tap to open your workout."
-            : alerted
-              ? "Rest ended. Your workout is active."
-              : "Workout active. Tap to return.",
+        icon: restBody ? "/icon-192.png" : undefined,
+        body: restBody,
         silent: !alerted,
         requireInteraction: true,
         data: { workout: active },

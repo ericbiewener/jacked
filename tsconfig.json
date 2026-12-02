@@ -11,5 +11,11 @@
     "resolveJsonModule": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "capacitor.config.ts",
+    "vite.config.ts",
+    "playwright.config.ts"
+  ]
 }

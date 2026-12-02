@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jacked</string>
+    <string name="rest">Rest</string>
+    <string name="workout_active">Workout active</string>
+    <string name="title_activity_main">Jacked</string>
+    <string name="package_name">dev.ebiewener.jacked</string>
+    <string name="custom_url_scheme">dev.ebiewener.jacked</string>
+</resources>

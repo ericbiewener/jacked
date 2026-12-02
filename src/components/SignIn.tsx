@@ -16,6 +16,7 @@ export function SignIn({ openDemo }: { openDemo: () => void }) {
       await signInWithGoogle();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
       setBusy(false);
     }
   }

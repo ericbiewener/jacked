@@ -29,6 +29,8 @@ export function seedDemo(s: SessionData) {
         exercise_id: exercises[idx].id,
         rank: i + 1,
         default_sets: null,
+        superset_id: null,
+        superset_rest: null,
         ignore_rest_timer: false,
       };
     });

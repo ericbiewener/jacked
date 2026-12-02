@@ -1083,6 +1083,7 @@ form {
   gap: 15px;
 }
 form label,
+.superset-editor > label,
 .default-rest {
   font-size: 0.9rem;
   font-weight: 650;
@@ -1671,4 +1672,75 @@ input[type="file"]::file-selector-button {
   .cover h1 em {
     color: CanvasText;
   }
+}
+
+.entry-options,
+.round-name,
+.round-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-options {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.entry-options .text-link {
+  min-height: 44px;
+}
+.entry-exercise {
+  display: block;
+}
+.superset-editor {
+  display: grid;
+  gap: 14px;
+}
+.superset-order {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.superset-order li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.superset-choices {
+  max-height: 36dvh;
+  overflow-y: auto;
+}
+.superset-choices h3 {
+  margin: 12px 0 4px;
+}
+.superset-choices .pick {
+  justify-content: space-between;
+  text-align: left;
+}
+.round-nav strong,
+.round-name button {
+  margin-right: auto;
+}
+.round-name button {
+  font-weight: 700;
+  min-height: 44px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.round-name small {
+  white-space: nowrap;
+  color: var(--teal);
+}
+.round-member {
+  border-left: 3px solid var(--line);
+  padding-left: 9px;
+  margin-bottom: 10px;
+}
+.round-member.next-member {
+  border-color: var(--teal);
+}
+.round-member .set-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px 44px;
 }

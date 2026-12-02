@@ -1,3 +1,9 @@
 allowBuilds:
   esbuild: true
   workerd: true
+minimumReleaseAgeExclude:
+  - "@capacitor/android@9.0.0"
+  - "@capacitor/app@9.0.0"
+  - "@capacitor/browser@9.0.0"
+  - "@capacitor/core@9.0.0"
+  - "@capacitor/cli@9.0.0"

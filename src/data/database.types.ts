@@ -150,6 +150,8 @@ export type Database = {
           id: string;
           ignore_rest_timer: boolean | null;
           rank: number;
+          superset_id: string | null;
+          superset_rest: boolean | null;
           user_id: string;
           workout_id: string;
         };
@@ -160,6 +162,8 @@ export type Database = {
           id: string;
           ignore_rest_timer?: boolean | null;
           rank: number;
+          superset_id?: string | null;
+          superset_rest?: boolean | null;
           user_id: string;
           workout_id: string;
         };
@@ -169,6 +173,8 @@ export type Database = {
           id?: string;
           ignore_rest_timer?: boolean | null;
           rank?: number;
+          superset_id?: string | null;
+          superset_rest?: boolean | null;
           user_id?: string;
           workout_id?: string;
         };
@@ -197,6 +203,8 @@ export type Database = {
           ignore_rest_timer: boolean | null;
           rank: number;
           routine_id: string;
+          superset_id: string | null;
+          superset_rest: boolean | null;
           user_id: string;
         };
         ComputedFields: never;
@@ -207,6 +215,8 @@ export type Database = {
           ignore_rest_timer?: boolean | null;
           rank: number;
           routine_id: string;
+          superset_id?: string | null;
+          superset_rest?: boolean | null;
           user_id: string;
         };
         Update: {
@@ -216,6 +226,8 @@ export type Database = {
           ignore_rest_timer?: boolean | null;
           rank?: number;
           routine_id?: string;
+          superset_id?: string | null;
+          superset_rest?: boolean | null;
           user_id?: string;
         };
         Relationships: [

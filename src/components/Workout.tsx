@@ -1,8 +1,11 @@
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   History,
   Layers,
+  Link2,
   Play,
   Plus,
   Timer,
@@ -16,17 +19,24 @@ import {
   displayWeight,
   elapsed,
   entries,
-  move,
   type Occurrence,
   occurrences,
   prefs,
+  type SessionData,
   type SetRecord,
   setId,
   sets,
   undo,
 } from "../data/model";
+import {
+  applySupersetEdit,
+  exerciseBlocks,
+  moveExerciseBlock,
+  restMember,
+} from "../data/supersets";
 import { unlockAudio } from "../device";
 import { EditSet } from "./Library";
+import { SupersetEditor } from "./SupersetEditor";
 import {
   clock,
   dateLabel,
@@ -91,11 +101,13 @@ function DraftRow({
   n,
   draft,
   tracking,
+  inRound,
 }: {
   o: Occurrence;
   n: number;
   draft: Draft;
   tracking: "timed" | "reps";
+  inRound: boolean;
 }) {
   const { s, run, store, error } = useUI(),
     unit = prefs(s).unit;
@@ -103,8 +115,11 @@ function DraftRow({
     amountInput = useRef<HTMLInputElement>(null);
   const change = (field: "weight" | "amount", value: string) =>
     void run((f) => {
-      const row = f.local.sections[o.id]?.rows[n];
-      if (row) row[field] = value;
+      const section = f.local.sections[o.id];
+      if (section && !f.data.completed_sets[setId(o.id, n)]) {
+        section.rows[n] ??= { ...draft };
+        section.rows[n][field] = value;
+      }
     }, false);
   const commit = (manual: boolean) => {
     unlockAudio();
@@ -119,7 +134,7 @@ function DraftRow({
   };
   return (
     <div className="set-row">
-      <b className="set-num">{n}</b>
+      {!inRound && <b className="set-num">{n}</b>}
       <input
         aria-label={`Set ${n} weight in ${unit}`}
         inputMode="decimal"
@@ -158,36 +173,123 @@ function DraftRow({
       >
         <Check size={19} />
       </button>
-      <button
-        type="button"
-        className="icon remove-row"
-        aria-label={`Remove set row ${n}`}
-        onClick={() =>
-          run((f) => {
-            if (!f.data.completed_sets[setId(o.id, n)])
-              delete f.local.sections[o.id].rows[n];
-          }, false)
-        }
-      >
-        <Trash2 />
-      </button>
+      {!inRound && (
+        <button
+          type="button"
+          className="icon remove-row"
+          aria-label={`Remove set row ${n}`}
+          onClick={() =>
+            run((f) => {
+              if (!f.data.completed_sets[setId(o.id, n)])
+                delete f.local.sections[o.id].rows[n];
+            }, false)
+          }
+        >
+          <Trash2 />
+        </button>
+      )}
     </div>
   );
 }
-function ExerciseCard({
+function SetRow({
   o,
-  index,
-  total,
+  n,
+  inRound = false,
 }: {
   o: Occurrence;
-  index: number;
-  total: number;
+  n: number;
+  inRound?: boolean;
+}) {
+  const { s, ask, run } = useUI();
+  const [edit, setEdit] = useState<SetRecord | null>(null);
+  const r = s.data.completed_sets[setId(o.id, n)];
+  const view = s.local.sections[o.id];
+  const unit = prefs(s).unit;
+  if (!r) {
+    const last = n > 1 ? s.data.completed_sets[setId(o.id, n - 1)] : undefined;
+    const draft = view.rows[n] ?? {
+      weight: "",
+      amount: "",
+      unit,
+      previous:
+        view.history?.[n] ??
+        (last?.tracking === view.tracking ? last : undefined),
+    };
+    return (
+      <DraftRow
+        key={`${n}-${unit}`}
+        o={o}
+        n={n}
+        draft={draft}
+        tracking={view.tracking}
+        inRound={inRound}
+      />
+    );
+  }
+  return (
+    <>
+      <div className="set-row logged">
+        {!inRound && <b className="set-num">{n}</b>}
+        <button
+          type="button"
+          className="record-value"
+          onClick={() => setEdit(r)}
+        >
+          {displayWeight(r.weight_kg, unit)}
+        </button>
+        <button
+          type="button"
+          className="record-value"
+          onClick={() => setEdit(r)}
+        >
+          {r.amount}
+          {r.tracking !== view.tracking
+            ? r.tracking === "reps"
+              ? " reps"
+              : " s"
+            : ""}
+        </button>
+        <span role="img" className="complete checked" aria-label="Completed">
+          <Check size={18} />
+        </span>
+        <Menu
+          label={`Recorded set ${n} options`}
+          items={[
+            { text: "Correct set", action: () => setEdit(r) },
+            {
+              text: "Undo completion",
+              action: async () => {
+                if (
+                  await ask(
+                    "Undo set completion?",
+                    "This removes the recorded set and restores its inputs.",
+                    "Undo set",
+                  )
+                )
+                  await run((f) => undo(f, r.id));
+              },
+            },
+          ]}
+        />
+      </div>
+      {edit && <EditSet record={edit} onClose={() => setEdit(null)} />}
+    </>
+  );
+}
+
+type CardAction = { text: string; action: () => void; disabled?: boolean };
+
+function ExerciseCard({
+  o,
+  actions,
+}: {
+  o: Occurrence;
+  actions: CardAction[];
 }) {
   const { s, run, detail, ask } = useUI(),
     view = s.local.sections[o.id],
     e = s.data.exercises[o.exercise_id],
     unit = prefs(s).unit;
-  const [edit, setEdit] = useState<SetRecord | null>(null);
   if (!view || !e || view.hidden) return null;
   const rec = sets(s.data, o.id),
     nums = [
@@ -196,23 +298,6 @@ function ExerciseCard({
         ...rec.map((r) => r.set_number),
       ]),
     ].sort((a, b) => a - b);
-  function shift(by: number) {
-    void run((f) => {
-      const visible = occurrences(f.data, o.workout_id).filter(
-        (x) => !f.local.sections[x.id]?.hidden,
-      );
-      const target = visible[visible.findIndex((x) => x.id === o.id) + by];
-      if (target) {
-        const all = occurrences(f.data, o.workout_id);
-        move(
-          all,
-          o.id,
-          all.findIndex((x) => x.id === target.id) -
-            all.findIndex((x) => x.id === o.id),
-        );
-      }
-    });
-  }
   async function remove() {
     if (
       !(await ask(
@@ -281,12 +366,7 @@ function ExerciseCard({
                   if (current) current.ignore_rest_timer = !o.ignore_rest_timer;
                 }),
             },
-            { text: "Move up", action: () => shift(-1), disabled: index === 0 },
-            {
-              text: "Move down",
-              action: () => shift(1),
-              disabled: index === total - 1,
-            },
+            ...actions,
             {
               text: rec.length
                 ? "Hide from current workout"
@@ -305,67 +385,9 @@ function ExerciseCard({
             <span>Done</span>
             <span />
           </div>
-          {nums.map((n) => {
-            const r = rec.find((x) => x.set_number === n);
-            return r ? (
-              <div className="set-row logged" key={n}>
-                <b className="set-num">{n}</b>
-                <button
-                  type="button"
-                  className="record-value"
-                  onClick={() => setEdit(r)}
-                >
-                  {displayWeight(r.weight_kg, unit)}
-                </button>
-                <button
-                  type="button"
-                  className="record-value"
-                  onClick={() => setEdit(r)}
-                >
-                  {r.amount}
-                  {r.tracking !== view.tracking
-                    ? r.tracking === "reps"
-                      ? " reps"
-                      : " s"
-                    : ""}
-                </button>
-                <span
-                  role="img"
-                  className="complete checked"
-                  aria-label="Completed"
-                >
-                  <Check size={18} />
-                </span>
-                <Menu
-                  label={`Recorded set ${n} options`}
-                  items={[
-                    { text: "Correct set", action: () => setEdit(r) },
-                    {
-                      text: "Undo completion",
-                      action: async () => {
-                        if (
-                          await ask(
-                            "Undo set completion?",
-                            "This removes the recorded set and restores its inputs.",
-                            "Undo set",
-                          )
-                        )
-                          await run((f) => undo(f, r.id));
-                      },
-                    },
-                  ]}
-                />
-              </div>
-            ) : (
-              <DraftRow
-                key={`${n}-${unit}`}
-                o={o}
-                n={n}
-                draft={view.rows[n]}
-                tracking={view.tracking}
-              />
-            );
-          })}
+          {nums.map((n) => (
+            <SetRow key={n} o={o} n={n} />
+          ))}
           <button
             type="button"
             className="add-row"
@@ -376,12 +398,131 @@ function ExerciseCard({
           </button>
         </div>
       )}
-      {edit && <EditSet record={edit} onClose={() => setEdit(null)} />}
     </article>
   );
 }
+function SupersetCard({
+  members,
+  actions,
+}: {
+  members: Occurrence[];
+  actions: CardAction[];
+}) {
+  const { s, detail, run } = useUI();
+  const [review, setReview] = useState<number | null>(null);
+  const visible = members.filter(
+    (o) => s.local.sections[o.id] && !s.local.sections[o.id].hidden,
+  );
+  const sectionId = visible[0].id;
+  const collapsed = s.local.sections[sectionId].supersetCollapsed ?? false;
+  const completed = visible.map(
+    (o) => new Set(sets(s.data, o.id).map((r) => r.set_number)),
+  );
+  let current = 1;
+  while (completed.every((rounds) => rounds.has(current))) current++;
+  const last = Math.max(
+    current,
+    ...completed.flatMap((rounds) => [...rounds]),
+    ...visible.flatMap((o) =>
+      Object.keys(s.local.sections[o.id].rows).map(Number),
+    ),
+  );
+  const round = Math.min(review ?? current, last);
+  const next = completed.findIndex((rounds) => !rounds.has(round));
+  const trigger = restMember(members);
+  const navigate = (n: number) => setReview(n === current ? null : n);
+  return (
+    <article className="exercise-card superset-card" aria-label="Superset">
+      <div className="exercise-head">
+        <button
+          type="button"
+          className="exercise-toggle"
+          aria-expanded={!collapsed}
+          onClick={() =>
+            run((f) => {
+              const section = f.local.sections[sectionId];
+              if (section)
+                section.supersetCollapsed = !section.supersetCollapsed;
+            }, false)
+          }
+        >
+          <span className="thumbnail">
+            <Link2 />
+          </span>
+          <span className="exercise-name">
+            Superset
+            <small>
+              {collapsed
+                ? visible
+                    .map((o) => s.data.exercises[o.exercise_id].name)
+                    .join(" + ")
+                : trigger
+                  ? `Rest after ${s.data.exercises[trigger.exercise_id].name}`
+                  : "Rest off"}
+            </small>
+          </span>
+        </button>
+        <Menu label="Superset options" items={actions} />
+      </div>
+      {!collapsed && (
+        <div className="set-table">
+          <div className="round-nav">
+            <strong aria-live="polite">Round {round}</strong>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Previous round"
+              disabled={round <= 1}
+              onClick={() => navigate(round - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Next round"
+              disabled={round >= last}
+              onClick={() => navigate(round + 1)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+          {visible.map((o, i) => {
+            const e = s.data.exercises[o.exercise_id];
+            return (
+              <section
+                className={`round-member${i === next ? " next-member" : ""}`}
+                key={o.id}
+                aria-label={e.name}
+              >
+                <div className="round-name">
+                  <button type="button" onClick={() => detail(e.id)}>
+                    {e.name}
+                  </button>
+                  {i === next && <small>Up next</small>}
+                </div>
+                {e.subtitle && <small>{e.subtitle}</small>}
+                <div className="set-row row-head">
+                  <span>Weight ({prefs(s).unit})</span>
+                  <span>
+                    {s.local.sections[o.id].tracking === "reps"
+                      ? "Reps"
+                      : "Seconds"}
+                  </span>
+                  <span>Done</span>
+                </div>
+                <SetRow key={round} o={o} n={round} inRound />
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </article>
+  );
+}
+
 export function Saved({ compact = false }: { compact?: boolean }) {
-  const { s, now } = useUI(),
+  const { s } = useUI(),
     actions = useWorkoutActions(),
     [q, setQ] = useState("");
   const workouts = Object.values(s.data.workouts)
@@ -417,7 +558,7 @@ export function Saved({ compact = false }: { compact?: boolean }) {
                 <small>
                   {compact ? "" : `${dateLabel(w.started_at)} · `}
                   {timeLabel(w.started_at)} · {count} sets ·{" "}
-                  {clock(elapsed(s.data, w.id, now))}
+                  {clock(elapsed(s.data, w.id))}
                 </small>
               </div>
               <Menu
@@ -448,6 +589,7 @@ export function WorkoutView() {
   const { s, run, now } = useUI(),
     actions = useWorkoutActions(),
     [pick, setPick] = useState(false),
+    [group, setGroup] = useState<Occurrence[] | null>(null),
     w = s.local.active ? s.data.workouts[s.local.active] : null;
   const routines = Object.values(s.data.routines).sort((a, b) =>
     a.name.localeCompare(b.name),
@@ -512,9 +654,29 @@ export function WorkoutView() {
         <Saved compact />
       </>
     );
-  const visible = occurrences(s.data, w.id).filter(
-    (o) => !s.local.sections[o.id]?.hidden,
-  );
+  const workoutBlocks = (f: SessionData) =>
+    exerciseBlocks(occurrences(f.data, w.id)).filter((block) =>
+      block.some(
+        (o) => f.local.sections[o.id] && !f.local.sections[o.id].hidden,
+      ),
+    );
+  const blocks = workoutBlocks(s);
+  const visible = blocks.flat().filter((o) => !s.local.sections[o.id]?.hidden);
+  function shift(anchor: Occurrence, by: number) {
+    void run((f) => {
+      const current = workoutBlocks(f);
+      const index = current.findIndex((block) =>
+        block.some((o) => o.id === anchor.id),
+      );
+      const target = current[index + by]?.[0];
+      if (index >= 0 && target)
+        moveExerciseBlock(
+          occurrences(f.data, anchor.workout_id),
+          anchor.id,
+          target.id,
+        );
+    });
+  }
   return (
     <>
       <div className="active-head">
@@ -524,9 +686,31 @@ export function WorkoutView() {
           {clock(elapsed(s.data, w.id, now))} elapsed
         </span>
       </div>
-      {visible.map((o, i) => (
-        <ExerciseCard key={o.id} o={o} index={i} total={visible.length} />
-      ))}
+      {blocks.map((block, i) => {
+        const o = block[0],
+          grouped = block.length > 1;
+        const actions = [
+          {
+            text: grouped ? "Edit superset" : "Create superset",
+            action: () => setGroup(block),
+          },
+          { text: "Move up", action: () => shift(o, -1), disabled: i === 0 },
+          {
+            text: "Move down",
+            action: () => shift(o, 1),
+            disabled: i === blocks.length - 1,
+          },
+        ];
+        return grouped ? (
+          <SupersetCard
+            key={`${w.id}-${o.superset_id}`}
+            members={block}
+            actions={actions}
+          />
+        ) : (
+          <ExerciseCard key={o.id} o={o} actions={actions} />
+        );
+      })}
       {!visible.length && (
         <Empty>Quick Add an exercise to start logging sets.</Empty>
       )}
@@ -552,6 +736,35 @@ export function WorkoutView() {
           Delete Workout
         </button>
       </div>
+      {group && (
+        <SupersetEditor
+          initial={group}
+          rows={visible}
+          source="workout"
+          onClose={() => setGroup(null)}
+          onSave={(edit) =>
+            run((f) => {
+              if (f.local.active !== w.id)
+                throw Error("This workout is no longer active.");
+              applySupersetEdit(
+                occurrences(f.data, w.id),
+                group,
+                edit,
+                (member) => {
+                  append(
+                    f,
+                    f.data.exercises[member.exercise_id],
+                    true,
+                    Date.now(),
+                    { id: member.id },
+                  );
+                  return f.data.occurrences[member.id];
+                },
+              );
+            })
+          }
+        />
+      )}
       {pick && (
         <Picker
           title="Quick Add"
