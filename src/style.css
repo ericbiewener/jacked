@@ -667,6 +667,75 @@ strong {
   width: 19px;
   color: var(--sub);
 }
+.workout-schedule {
+  max-width: 31rem;
+  margin-bottom: 24px;
+}
+.workout-schedule .section-head {
+  margin-top: 0;
+}
+.schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.schedule-day {
+  position: relative;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--chip);
+  color: var(--sub);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-day[data-planned="true"] {
+  background: #9be0d81c;
+  color: var(--teal);
+}
+.schedule-day[data-planned="true"]::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  bottom: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: currentColor;
+}
+.schedule-day[aria-current="date"] {
+  border-color: var(--teal);
+}
+.schedule-day[aria-pressed="true"] {
+  background: var(--teal);
+  color: var(--ink);
+}
+.day-plan {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 14px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.day-plan h3 {
+  margin-block: 2px;
+}
+.plan-editor-actions {
+  justify-content: space-between;
+}
+@media (min-width: 941px) {
+  .workout-log {
+    display: grid;
+    grid-template-columns: minmax(19rem, 1fr) minmax(0, 2fr);
+    align-items: start;
+    gap: clamp(24px, 3vw, 42px);
+  }
+  .workout-content > .section-head:first-child {
+    margin-top: 0;
+  }
+}
 .routine-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));

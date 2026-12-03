@@ -36,14 +36,23 @@ export function deleteWorkout(s: Snapshot, id: string) {
   }
   removeWorkoutRecords(s.data, records);
 }
+function upgradeJournal(s: Snapshot | undefined) {
+  if (s) {
+    s.data.schedule_days ??= {};
+    s.base.schedule_days ??= {};
+  }
+  return s;
+}
 const readJournal = (owner: string) =>
-  accessCache("journals", "readonly", (tx) => tx.store.get(owner));
+  accessCache("journals", "readonly", async (tx) =>
+    upgradeJournal(await tx.store.get(owner)),
+  );
 function writeJournal(
   owner: string,
   change: (current: Snapshot | undefined) => Snapshot,
 ) {
   return accessCache("journals", "readwrite", async (tx) => {
-    const next = change(await tx.store.get(owner));
+    const next = change(upgradeJournal(await tx.store.get(owner)));
     const write = tx.store.put(next, owner);
     tx.commit?.();
     await write;
@@ -213,8 +222,11 @@ export class JournalStore {
         };
         if (remote.owner !== this.owner)
           throw Error("Sign in with the journal owner account.");
+        // The phone can receive a new APK before the server migration is deployed.
+        const supportsSchedule = remote.data.schedule_days !== undefined;
         await this.update((s) => {
           if (s.conflicts.length || s.revision > remote.revision) return;
+          remote.data.schedule_days ??= s.base.schedule_days;
           const merged = merge(s.base, s.data, remote.data);
           Object.assign(s, {
             base: remote.data,
@@ -230,8 +242,13 @@ export class JournalStore {
         this.refreshed = true;
         const s = this.snapshot;
         if (!s || s.conflicts.length || this.closed) return;
-        const { changes, count } = diff(s.base, s.data);
-        if (!count) return;
+        const { changes } = diff(s.base, s.data);
+        if (!supportsSchedule && changes.schedule_days) {
+          delete changes.schedule_days;
+          this.message =
+            "Your schedule is saved on this device. It will sync after the server update.";
+        }
+        if (!Object.keys(changes).length) return;
         for (const ex of changes.exercises?.put ?? []) {
           const path = String(ex.image_path ?? "");
           if (!path || s.base.exercises[ex.id]?.image_path === path) continue;
@@ -262,7 +279,9 @@ export class JournalStore {
           return;
         }
         await this.update((fresh) => {
-          fresh.base = s.data;
+          fresh.base = supportsSchedule
+            ? s.data
+            : { ...s.data, schedule_days: s.base.schedule_days };
           fresh.revision = reply.data;
         }, false);
         if (this.snapshot && diff(this.snapshot.base, this.snapshot.data).count)

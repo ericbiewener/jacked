@@ -1,5 +1,6 @@
 import {
   type Journal,
+  removeRoutine,
   removeWorkoutRecords,
   type Table,
   tables,
@@ -67,7 +68,7 @@ export function merge(base: Journal, local: Journal, server: Journal) {
         else delete merged[id];
         continue;
       }
-      if (!l[id] || !r[id] || !b[id]) {
+      if (!l[id] || !r[id] || !b[id] || table === "schedule_days") {
         conflicts.push({
           table,
           id,
@@ -146,6 +147,9 @@ export function merge(base: Journal, local: Journal, server: Journal) {
       }
     }
   }
+  // A routine can disappear while another device is scheduling it offline.
+  for (const plan of Object.values(data.schedule_days))
+    if (!data.routines[plan.routine_id]) delete data.schedule_days[plan.id];
   return { data, conflicts };
 }
 export function resolve(data: Journal, c: Conflict, side: "mine" | "theirs") {
@@ -169,13 +173,13 @@ export function resolve(data: Journal, c: Conflict, side: "mine" | "theirs") {
         )
       )
         return;
-      delete rows[c.id];
-      if (c.table === "routines") {
-        for (const w of Object.values(data.workouts))
-          if (w.routine_id === c.id) w.routine_id = null;
-        for (const e of Object.values(data.routine_entries))
-          if (e.routine_id === c.id) delete data.routine_entries[e.id];
-      }
+      if (c.table === "routines") removeRoutine(data, c.id);
+      else delete rows[c.id];
     } else rows[c.id] = structuredClone(val as Row);
+  }
+  if (c.table === "schedule_days") {
+    const plan = data.schedule_days[c.id];
+    if (plan && !data.routines[plan.routine_id])
+      delete data.schedule_days[c.id];
   }
 }

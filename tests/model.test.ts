@@ -16,6 +16,7 @@ import {
   move,
   newExercise,
   occurrences,
+  removeRoutine,
   removeWorkoutRecords,
   resume,
   type SessionData,
@@ -25,6 +26,7 @@ import {
   undo,
   workoutRecords,
 } from "../src/data/model";
+import { cycleDay, planDay } from "../src/data/schedule";
 import {
   applySupersetEdit,
   exerciseBlocks,
@@ -42,6 +44,51 @@ function fixture() {
   s.data.exercises[exercise.id] = exercise;
   return { s, exercise };
 }
+describe("two-week schedule", () => {
+  it("wraps after day 14 and advances by local dates across DST changes", () => {
+    for (const [year, month, date] of [
+      [2026, 2, 1],
+      [2026, 9, 25],
+      [2026, 11, 25],
+    ]) {
+      const first = cycleDay(new Date(year, month, date));
+      for (let offset = 0; offset <= 28; offset++) {
+        expect(cycleDay(new Date(year, month, date + offset, 23, 59))).toBe(
+          ((first - 1 + offset) % 14) + 1,
+        );
+      }
+    }
+  });
+  it("merges edits to different days, resolves competing assignments, and clears deleted routines", () => {
+    const { s } = fixture();
+    const upper = ids(),
+      lower = ids();
+    s.data.routines[upper] = { id: upper, name: "Upper" };
+    s.data.routines[lower] = { id: lower, name: "Lower" };
+    const base = structuredClone(s.data);
+    const other = structuredClone(s);
+    planDay(s, 1, upper);
+    planDay(other, 8, lower);
+    const merged = merge(base, s.data, other.data);
+    expect(merged.conflicts).toEqual([]);
+    expect(Object.values(merged.data.schedule_days)).toHaveLength(2);
+    planDay(other, 1, lower);
+    const clash = merge(base, s.data, other.data);
+    expect(clash.conflicts).toHaveLength(1);
+    resolve(clash.data, clash.conflicts[0], "theirs");
+    expect(clash.data.schedule_days).toEqual(other.data.schedule_days);
+    removeRoutine(other.data, upper);
+    planDay(s, 3, upper);
+    const removed = merge(base, s.data, other.data);
+    expect(
+      Object.values(removed.data.schedule_days).some(
+        (p) => p.routine_id === upper,
+      ),
+    ).toBe(false);
+    removeRoutine(clash.data, lower);
+    expect(clash.data.schedule_days).toEqual({});
+  });
+});
 describe("workout journal", () => {
   it("plans one superset round with no history and uses the highest set number across members", () => {
     const { s, exercise } = fixture();

@@ -11,7 +11,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   addSetRow,
   append,
@@ -606,6 +606,13 @@ export function WorkoutView() {
     [pick, setPick] = useState(false),
     [group, setGroup] = useState<Occurrence[] | null>(null),
     w = s.local.active ? s.data.workouts[s.local.active] : null;
+  const title = useRef<HTMLHeadingElement>(null);
+  const previousActive = useRef(s.local.active);
+  useEffect(() => {
+    if (s.local.active && s.local.active !== previousActive.current)
+      title.current?.focus();
+    previousActive.current = s.local.active;
+  }, [s.local.active]);
   const routines = Object.values(s.data.routines).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
@@ -695,7 +702,9 @@ export function WorkoutView() {
   return (
     <>
       <div className="active-head">
-        <h2>{w.name}</h2>
+        <h2 ref={title} tabIndex={-1}>
+          {w.name}
+        </h2>
         <span className="inline" role="timer" aria-label="Elapsed time">
           <Clock3 size={16} aria-hidden="true" />
           {clock(elapsed(s.data, w.id, now))} elapsed

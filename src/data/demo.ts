@@ -6,6 +6,7 @@ import {
   type SessionData,
   start,
 } from "./model";
+import { planDay } from "./schedule";
 export function seedDemo(s: SessionData) {
   const exercises = [
     "Barbell bench press",
@@ -38,6 +39,8 @@ export function seedDemo(s: SessionData) {
   };
   const upper = create("Upper body", [0, 1, 2]),
     lower = create("Lower body", [3, 4, 5]);
+  for (const day of [1, 5, 10]) planDay(s, day, upper);
+  for (const day of [3, 8, 12]) planDay(s, day, lower);
   const now = Date.now();
   for (const [days, routine] of [
     [4, lower],

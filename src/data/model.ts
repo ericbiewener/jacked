@@ -15,6 +15,7 @@ export type Unit = Preferences["unit"];
 export const tables = [
   "exercises",
   "routines",
+  "schedule_days",
   "workouts",
   "routine_entries",
   "occurrences",
@@ -28,6 +29,7 @@ export function emptyJournal(): Journal {
   return {
     exercises: {},
     routines: {},
+    schedule_days: {},
     workouts: {},
     routine_entries: {},
     occurrences: {},
@@ -82,6 +84,14 @@ export const ordered = <T extends { rank: number; id: string }>(rows: T[]) =>
   rows.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
 export const entries = (d: Journal, id: string) =>
   ordered(Object.values(d.routine_entries).filter((e) => e.routine_id === id));
+export function removeRoutine(d: Journal, id: string) {
+  for (const entry of entries(d, id)) delete d.routine_entries[entry.id];
+  for (const plan of Object.values(d.schedule_days))
+    if (plan.routine_id === id) delete d.schedule_days[plan.id];
+  for (const w of Object.values(d.workouts))
+    if (w.routine_id === id) w.routine_id = null;
+  delete d.routines[id];
+}
 export const occurrences = (d: Journal, id: string) =>
   ordered(Object.values(d.occurrences).filter((e) => e.workout_id === id));
 export const sets = (d: Journal, id: string) =>
@@ -261,7 +271,16 @@ export function append(
   if (quick) s.data.exercises[e.id].quick_added_at = now;
   return id;
 }
+export function routineBlocks(d: Journal, routine: string) {
+  return exerciseBlocks(
+    entries(d, routine).filter(
+      (entry) => !d.exercises[entry.exercise_id].archived,
+    ),
+  );
+}
 export function start(s: SessionData, routine: string | null, now: number) {
+  if (routine && !s.data.routines[routine])
+    throw Error("This routine was deleted.");
   const id = ids();
   s.data.workouts[id] = {
     id,
@@ -270,12 +289,7 @@ export function start(s: SessionData, routine: string | null, now: number) {
     started_at: now,
   };
   resume(s, id, now);
-  const available = routine
-    ? entries(s.data, routine).filter(
-        (entry) => !s.data.exercises[entry.exercise_id].archived,
-      )
-    : [];
-  for (const entry of exerciseBlocks(available).flat()) {
+  for (const entry of routine ? routineBlocks(s.data, routine).flat() : []) {
     const occ = append(s, s.data.exercises[entry.exercise_id], false, now, {
       id: v5(entry.id, id),
       ignoreRestTimer: entry.ignore_rest_timer ?? false,

@@ -257,6 +257,15 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await expect(
       first.page.getByRole("button", { name: /Travel press.*exercise/ }),
     ).toBeVisible();
+    await first.page.getByRole("button", { name: /^Day 14,/ }).click();
+    await first.page.getByRole("button", { name: "Edit day plan" }).click();
+    await first.page
+      .getByLabel("Planned workout")
+      .selectOption({ label: "Travel press" });
+    await first.page.getByRole("button", { name: "Save plan" }).click();
+    await expect(
+      first.page.getByRole("button", { name: "Start Travel press" }),
+    ).toBeVisible();
     await first.ctx.setOffline(false);
     await expect
       .poll(async () => Object.keys((await read()).completed_sets).length)
@@ -299,6 +308,10 @@ test("private Data API and two offline devices reconcile records and conflicts",
     expect(remaining.exercises[e.id].subtitle).toBe("Neutral grip");
     const [routine] = Object.values(remaining.routines);
     expect(routine.name).toBe("Travel press");
+    expect(Object.values(remaining.schedule_days)).toMatchObject([
+      { day: 14, routine_id: routine.id },
+    ]);
+    expect((await b.client.from("schedule_days").select("*")).data).toEqual([]);
     const template = Object.values(remaining.routine_entries).sort(
       (a, b) => a.rank - b.rank,
     );
