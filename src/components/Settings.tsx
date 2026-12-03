@@ -3,6 +3,7 @@ import { Switch } from "radix-ui";
 import { useMemo, useState } from "react";
 import { type Conflict, diff, resolve } from "../data/merge";
 import { changeUnit, prefs, type Unit, whole } from "../data/model";
+import { scheduleDayLabel } from "../data/schedule";
 import { androidApp } from "../native";
 import { dateLabel, useUI } from "./shared";
 export function Settings({
@@ -67,7 +68,8 @@ export function Settings({
   function conflictLabel(c: Conflict) {
     if (c.table === "schedule_days") {
       const plan = c.mine ?? c.theirs;
-      if (plan && typeof plan === "object") return `Schedule · Day ${plan.day}`;
+      if (plan && typeof plan === "object" && typeof plan.day === "number")
+        return `Schedule · ${scheduleDayLabel(plan.day)}`;
     }
     if (c.table === "workouts" && !c.field) {
       const workout = s.data.workouts[c.id];

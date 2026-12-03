@@ -3,6 +3,30 @@ import type { SessionData } from "./model";
 
 export const cycleLength = 14;
 const firstMonday = Date.UTC(1970, 0, 5);
+const weekdays = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+// Stored day 1 is Monday, so day 14 is the Sunday that opens the first row.
+export const scheduleDays = Array.from({ length: cycleLength }, (_, index) => {
+  const weekday = weekdays[index % weekdays.length];
+  const week = Math.floor(index / weekdays.length) + 1;
+  return {
+    day: index === 0 ? cycleLength : index,
+    weekday,
+    label: `${weekday} · Week ${week}`,
+  };
+});
+
+export function scheduleDayLabel(day: number) {
+  return scheduleDays[day % cycleLength].label;
+}
 
 export function cycleDay(date: Date) {
   // Count local calendar dates, including 23- and 25-hour days.

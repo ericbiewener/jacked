@@ -11,8 +11,12 @@ test("edits the two-week plan offline and starts the routine when its day comes 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
   const schedule = page.getByRole("region", { name: "Two-week schedule" });
-  const days = schedule.getByRole("button", { name: /^Day \d+,/ });
-  await expect(days).toHaveCount(14);
+  await expect(
+    schedule.getByRole("heading", { name: "Two-week schedule" }),
+  ).toHaveCount(0);
+  const days = schedule.getByRole("button", { name: / · Week [12],/ });
+  const week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  await expect(days).toHaveText([...week, ...week]);
   const boxes = await days.evaluateAll((buttons) =>
     buttons.map((b) => {
       const { y, width, height } = b.getBoundingClientRect();
@@ -25,14 +29,22 @@ test("edits the two-week plan offline and starts the routine when its day comes 
     boxes.slice(7).every((b) => b.y === boxes[7].y && b.y > boxes[0].y),
   ).toBe(true);
   const today = schedule.locator('button[aria-current="date"]');
-  await expect(today).toHaveAccessibleName("Day 10, today, Upper body");
+  await expect(today).toHaveAccessibleName(
+    "Wednesday · Week 2, today, Upper body",
+  );
+  await expect(schedule.getByText("Today · Wednesday · Week 2")).toBeVisible();
   await expect(today).toHaveAttribute("aria-pressed", "true");
   await expect(
     schedule.getByRole("heading", { name: "Upper body" }),
   ).toBeVisible();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true);
-  await days.nth(10).click();
+  await schedule
+    .getByRole("button", { name: "Thursday · Week 2, Rest day" })
+    .click();
+  await expect(
+    schedule.getByText("Thursday · Week 2", { exact: true }),
+  ).toBeVisible();
   await expect(
     schedule.getByRole("heading", { name: "Rest day" }),
   ).toBeVisible();
@@ -46,10 +58,14 @@ test("edits the two-week plan offline and starts the routine when its day comes 
     "Back squat · Romanian deadlift · Weighted plank",
   );
   await page.reload();
-  await expect(today).toHaveAccessibleName("Day 10, today, Upper body");
+  await expect(today).toHaveAccessibleName(
+    "Wednesday · Week 2, today, Upper body",
+  );
   await expect(today).toHaveAttribute("aria-pressed", "true");
   await page.clock.setFixedTime(new Date("2026-12-03T08:00:00Z"));
-  await expect(today).toHaveAccessibleName("Day 11, today, Lower body");
+  await expect(today).toHaveAccessibleName(
+    "Thursday · Week 2, today, Lower body",
+  );
   await expect(today).toHaveAttribute("aria-pressed", "true");
   await page.clock.setFixedTime(new Date("2026-12-17T08:00:00Z"));
   await expect(
@@ -73,7 +89,7 @@ test("edits the two-week plan offline and starts the routine when its day comes 
 test("an older cached journal can create and schedule a new routine", async ({
   page,
 }) => {
-  await page.clock.setFixedTime(new Date("2026-12-02T20:00:00Z"));
+  await page.clock.setFixedTime(new Date("2026-12-06T20:00:00Z"));
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
   const schedule = page.getByRole("region", { name: "Two-week schedule" });
@@ -121,6 +137,10 @@ test("an older cached journal can create and schedule a new routine", async ({
   await expect(
     schedule.getByRole("button", { name: "Start Mobility" }),
   ).toBeVisible();
+  const today = schedule.locator('button[aria-current="date"]');
+  await expect(today).toHaveAccessibleName("Sunday · Week 1, today, Mobility");
+  await page.clock.setFixedTime(new Date("2026-12-13T20:00:00Z"));
+  await expect(today).toHaveAccessibleName("Sunday · Week 2, today, Rest day");
   await expect(
     page.getByRole("button", { name: /Upper body.*exercises/ }),
   ).toBeVisible();

@@ -671,9 +671,6 @@ strong {
   max-width: 31rem;
   margin-bottom: 24px;
 }
-.workout-schedule .section-head {
-  margin-top: 0;
-}
 .schedule-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -682,12 +679,12 @@ strong {
 .schedule-day {
   position: relative;
   aspect-ratio: 1;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--chip);
   color: var(--sub);
   font-weight: 650;
-  font-variant-numeric: tabular-nums;
 }
 .schedule-day[data-planned="true"] {
   background: #9be0d81c;

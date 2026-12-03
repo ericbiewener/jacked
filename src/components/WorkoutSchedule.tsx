@@ -1,7 +1,12 @@
-import { Pencil, Play, Plus, Repeat2 } from "lucide-react";
+import { Pencil, Play, Plus } from "lucide-react";
 import { useState } from "react";
 import { type Routine, routineBlocks } from "../data/model";
-import { cycleDay, cycleLength, planDay } from "../data/schedule";
+import {
+  cycleDay,
+  planDay,
+  scheduleDayLabel,
+  scheduleDays,
+} from "../data/schedule";
 import { RoutineEditor } from "./Routines";
 import { Modal, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
@@ -22,7 +27,7 @@ function DayPlanEditor({
     a.name.localeCompare(b.name),
   );
   return (
-    <Modal title={`Plan for day ${day}`} onClose={onClose}>
+    <Modal title={`Plan for ${scheduleDayLabel(day)}`} onClose={onClose}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -65,8 +70,6 @@ function DayPlanEditor({
   );
 }
 
-const days = Array.from({ length: cycleLength }, (_, index) => index + 1);
-
 export function WorkoutSchedule() {
   const { s, now } = useUI();
   const actions = useWorkoutActions();
@@ -82,17 +85,11 @@ export function WorkoutSchedule() {
   );
   const routine = plans.get(selected);
   return (
-    <section className="workout-schedule" aria-labelledby="schedule-heading">
-      <div className="section-head">
-        <h2 id="schedule-heading">
-          <Repeat2 />
-          Two-week schedule
-        </h2>
-      </div>
+    <section className="workout-schedule" aria-label="Two-week schedule">
       <div className="schedule-grid">
-        {days.map((day) => {
+        {scheduleDays.map(({ day, weekday, label: dayLabel }) => {
           const planned = plans.get(day);
-          const label = `Day ${day}${day === today ? ", today" : ""}, ${planned?.name ?? "Rest day"}`;
+          const label = `${dayLabel}${day === today ? ", today" : ""}, ${planned?.name ?? "Rest day"}`;
           return (
             <button
               type="button"
@@ -105,7 +102,7 @@ export function WorkoutSchedule() {
               title={label}
               onClick={() => setPicked(day === today ? null : day)}
             >
-              {day}
+              {weekday.slice(0, 3)}
             </button>
           );
         })}
@@ -113,7 +110,8 @@ export function WorkoutSchedule() {
       <div className="panel day-plan">
         <div className="flex-grow">
           <small>
-            {selected === today ? "Today · " : ""}Day {selected}
+            {selected === today ? "Today · " : ""}
+            {scheduleDayLabel(selected)}
           </small>
           <h3>{routine?.name ?? "Rest day"}</h3>
           {routine && (
