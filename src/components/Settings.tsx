@@ -65,6 +65,10 @@ export function Settings({
     }
   }
   function conflictLabel(c: Conflict) {
+    if (c.table === "schedule_days") {
+      const plan = c.mine ?? c.theirs;
+      if (plan && typeof plan === "object") return `Schedule · Day ${plan.day}`;
+    }
     if (c.table === "workouts" && !c.field) {
       const workout = s.data.workouts[c.id];
       if (workout) return `${workout.name} · ${dateLabel(workout.started_at)}`;
@@ -105,6 +109,13 @@ export function Settings({
   }
   function describeVersion(c: Conflict, side: "mine" | "theirs") {
     const value = c[side];
+    if (c.table === "schedule_days")
+      return (
+        (value &&
+          typeof value === "object" &&
+          s.data.routines[String(value.routine_id)]?.name) ||
+        "Rest day"
+      );
     if (
       c.table === "workouts" &&
       !c.field &&

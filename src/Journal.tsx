@@ -17,6 +17,7 @@ import { Settings } from "./components/Settings";
 import { StartupScreen } from "./components/StartupScreen";
 import { Context, Modal } from "./components/shared";
 import { Saved, TimerBar, WorkoutView } from "./components/Workout";
+import { WorkoutSchedule } from "./components/WorkoutSchedule";
 import { useWorkoutActions } from "./components/workout-actions";
 import type { Page } from "./data/model";
 import { JournalStore, type Snapshot } from "./data/store";
@@ -265,7 +266,12 @@ export default function Journal({
             </button>
           )}
           {page === "Workout" ? (
-            <WorkoutView />
+            <div className="workout-log">
+              <WorkoutSchedule />
+              <div className="workout-content">
+                <WorkoutView />
+              </div>
+            </div>
           ) : page === "Exercises" ? (
             <Library />
           ) : page === "Routines" ? (

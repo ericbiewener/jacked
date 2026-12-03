@@ -1,6 +1,12 @@
 import { ArrowDown, ArrowUp, Play, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { type Entry, entries, ids, type Routine } from "../data/model";
+import {
+  type Entry,
+  entries,
+  ids,
+  type Routine,
+  removeRoutine,
+} from "../data/model";
 import {
   applySupersetEdit,
   exerciseBlocks,
@@ -16,7 +22,7 @@ export function RoutineEditor({
   onClose,
 }: {
   routine?: Routine;
-  onClose: () => void;
+  onClose: (savedId?: string) => void;
 }) {
   const { s, run } = useUI(),
     [id] = useState(() => routine?.id ?? ids()),
@@ -58,7 +64,7 @@ export function RoutineEditor({
         }
       })
     )
-      onClose();
+      onClose(id);
   }
   const blocks = exerciseBlocks(rows);
   function shift(entry: Entry, target: Entry) {
@@ -254,13 +260,7 @@ export function Routines() {
         "Delete routine",
       )
     )
-      await run((f) => {
-        for (const entry of entries(f.data, r.id))
-          delete f.data.routine_entries[entry.id];
-        for (const w of Object.values(f.data.workouts))
-          if (w.routine_id === r.id) w.routine_id = null;
-        delete f.data.routines[r.id];
-      });
+      await run((f) => removeRoutine(f.data, r.id));
   }
   const list = Object.values(s.data.routines).sort((a, b) =>
     a.name.localeCompare(b.name),

@@ -266,6 +266,36 @@ export type Database = {
         };
         Relationships: [];
       };
+      schedule_days: {
+        Row: {
+          day: number;
+          id: string;
+          routine_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          day: number;
+          id: string;
+          routine_id: string;
+          user_id: string;
+        };
+        Update: {
+          day?: number;
+          id?: string;
+          routine_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "schedule_days_user_id_routine_id_fkey";
+            columns: ["user_id", "routine_id"];
+            isOneToOne: false;
+            referencedRelation: "routines";
+            referencedColumns: ["user_id", "id"];
+          },
+        ];
+      };
       settings: {
         Row: {
           id: string;
