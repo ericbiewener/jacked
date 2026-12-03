@@ -15,8 +15,9 @@ test("edits the two-week plan offline and starts the routine when its day comes 
     schedule.getByRole("heading", { name: "Two-week schedule" }),
   ).toHaveCount(0);
   const days = schedule.getByRole("button", { name: / · Week [12],/ });
-  const week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  await expect(days).toHaveText([...week, ...week]);
+  const firstWeek = ["", "U", "", "L", "", "U", ""];
+  const secondWeek = ["", "L", "", "U", "", "L", ""];
+  await expect(days).toHaveText([...firstWeek, ...secondWeek]);
   const boxes = await days.evaluateAll((buttons) =>
     buttons.map((b) => {
       const { y, width, height } = b.getBoundingClientRect();
@@ -57,6 +58,12 @@ test("edits the two-week plan offline and starts the routine when its day comes 
   await expect(schedule).toContainText(
     "Back squat · Romanian deadlift · Weighted plank",
   );
+  await expect(
+    schedule.getByRole("button", { name: "Thursday · Week 2, Lower body" }),
+  ).toHaveText("L");
+  await expect(schedule.getByRole("button", { name: /^Start / })).toHaveCount(
+    0,
+  );
   await page.reload();
   await expect(today).toHaveAccessibleName(
     "Wednesday · Week 2, today, Upper body",
@@ -80,6 +87,7 @@ test("edits the two-week plan offline and starts the routine when its day comes 
   await edit.click();
   await page.getByLabel("Planned workout").selectOption({ label: "Rest day" });
   await page.getByRole("button", { name: "Save plan" }).click();
+  await expect(today).toHaveText("");
   await expect(schedule.getByRole("button", { name: /^Start / })).toHaveCount(
     0,
   );
@@ -141,6 +149,15 @@ test("an older cached journal can create and schedule a new routine", async ({
   await expect(today).toHaveAccessibleName("Sunday · Week 1, today, Mobility");
   await page.clock.setFixedTime(new Date("2026-12-13T20:00:00Z"));
   await expect(today).toHaveAccessibleName("Sunday · Week 2, today, Rest day");
+  await schedule
+    .getByRole("button", { name: "Sunday · Week 1, Mobility" })
+    .click();
+  await expect(
+    schedule.getByRole("heading", { name: "Mobility" }),
+  ).toBeVisible();
+  await expect(schedule.getByRole("button", { name: /^Start / })).toHaveCount(
+    0,
+  );
   await expect(
     page.getByRole("button", { name: /Upper body.*exercises/ }),
   ).toBeVisible();

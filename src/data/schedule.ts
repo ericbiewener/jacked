@@ -19,7 +19,6 @@ export const scheduleDays = Array.from({ length: cycleLength }, (_, index) => {
   const week = Math.floor(index / weekdays.length) + 1;
   return {
     day: index === 0 ? cycleLength : index,
-    weekday,
     label: `${weekday} · Week ${week}`,
   };
 });

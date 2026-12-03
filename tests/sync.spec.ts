@@ -264,8 +264,10 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .selectOption({ label: "Travel press" });
     await first.page.getByRole("button", { name: "Save plan" }).click();
     await expect(
-      first.page.getByRole("button", { name: "Start Travel press" }),
-    ).toBeVisible();
+      first.page.getByRole("button", {
+        name: /^Sunday · Week 1,.*Travel press$/,
+      }),
+    ).toHaveText("T");
     await first.ctx.setOffline(false);
     await expect
       .poll(async () => Object.keys((await read()).completed_sets).length)

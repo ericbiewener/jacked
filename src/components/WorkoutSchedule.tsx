@@ -11,6 +11,8 @@ import { RoutineEditor } from "./Routines";
 import { Modal, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 function DayPlanEditor({
   day,
   routine,
@@ -87,7 +89,7 @@ export function WorkoutSchedule() {
   return (
     <section className="workout-schedule" aria-label="Two-week schedule">
       <div className="schedule-grid">
-        {scheduleDays.map(({ day, weekday, label: dayLabel }) => {
+        {scheduleDays.map(({ day, label: dayLabel }) => {
           const planned = plans.get(day);
           const label = `${dayLabel}${day === today ? ", today" : ""}, ${planned?.name ?? "Rest day"}`;
           return (
@@ -102,7 +104,9 @@ export function WorkoutSchedule() {
               title={label}
               onClick={() => setPicked(day === today ? null : day)}
             >
-              {weekday.slice(0, 3)}
+              {planned &&
+                graphemes.segment(planned.name.trimStart()).containing(0)
+                  ?.segment}
             </button>
           );
         })}
@@ -135,7 +139,7 @@ export function WorkoutSchedule() {
         >
           <Pencil />
         </button>
-        {routine && (
+        {selected === today && routine && (
           <button
             type="button"
             className="btn primary icon"

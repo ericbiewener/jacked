@@ -677,7 +677,6 @@ strong {
   gap: 6px;
 }
 .schedule-day {
-  position: relative;
   aspect-ratio: 1;
   padding: 0;
   border: 1px solid var(--line);
@@ -689,17 +688,6 @@ strong {
 .schedule-day[data-planned="true"] {
   background: #9be0d81c;
   color: var(--teal);
-}
-.schedule-day[data-planned="true"]::after {
-  content: "";
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  bottom: 12%;
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: currentColor;
 }
 .schedule-day[aria-current="date"] {
   border-color: var(--teal);
