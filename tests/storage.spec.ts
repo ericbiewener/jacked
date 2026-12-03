@@ -28,7 +28,9 @@ test("a suspended tab releases an unfinished journal save and resumes it once", 
 }) => {
   await page.goto("/");
   await page.getByText("Explore the local demo").click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   const owner = await page.evaluate(() =>
     sessionStorage.getItem("jacked.demo"),
   );
@@ -75,7 +77,9 @@ test("retry reconnects to device storage after an open request stalls", async ({
 }) => {
   await page.goto("/");
   await page.getByText("Explore the local demo").click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   const card = page.locator(".exercise-card").first();
   await card.getByLabel("Complete set 1").click();
   await expect(card.locator(".logged")).toHaveCount(1);
@@ -120,7 +124,9 @@ test("a stalled save times out and can be retried without duplicating the edit",
 }) => {
   await page.goto("/");
   await page.getByText("Explore the local demo").click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   const card = page.locator(".exercise-card").first();
   const add = card.getByRole("button", { name: "Add set" });
   await stallNextJournalWrite(page);

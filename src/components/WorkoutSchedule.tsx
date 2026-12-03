@@ -1,6 +1,6 @@
 import { Pencil, Play, Plus } from "lucide-react";
 import { useState } from "react";
-import { type Routine, routineBlocks } from "../data/model";
+import type { Routine } from "../data/model";
 import {
   cycleDay,
   planDay,
@@ -118,17 +118,6 @@ export function WorkoutSchedule() {
             {scheduleDayLabel(selected)}
           </small>
           <h3>{routine?.name ?? "Rest day"}</h3>
-          {routine && (
-            <small>
-              {routineBlocks(s.data, routine.id)
-                .map((block) =>
-                  block
-                    .map((entry) => s.data.exercises[entry.exercise_id].name)
-                    .join(" + "),
-                )
-                .join(" · ") || "No exercises yet"}
-            </small>
-          )}
         </div>
         <button
           type="button"

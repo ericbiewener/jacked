@@ -255,7 +255,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .getByRole("button", { name: "Save routine and finish", exact: true })
       .click();
     await expect(
-      first.page.getByRole("button", { name: /Travel press.*exercise/ }),
+      first.page.getByRole("button", { name: "Start routine “Travel press”" }),
     ).toBeVisible();
     await first.page.getByRole("button", { name: /^Sunday · Week 1,/ }).click();
     await first.page.getByRole("button", { name: "Edit day plan" }).click();

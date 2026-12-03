@@ -7,7 +7,9 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
   await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
-  const start = page.getByRole("button", { name: /Upper body.*exercises/ });
+  const start = page.getByRole("button", {
+    name: "Start routine “Upper body”",
+  });
   await start.click();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await context.setOffline(true);
@@ -117,7 +119,9 @@ test("creates a routine superset with a timed library partner, disables rest and
   await create.getByRole("button", { name: "Save superset" }).click();
   await routine.getByRole("button", { name: "Save routine" }).click();
   await nav.getByRole("button", { name: "Workout", exact: true }).click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
 
   const card = page.getByRole("article", { name: "Superset" });
   await card

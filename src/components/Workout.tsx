@@ -638,19 +638,22 @@ export function WorkoutView() {
         </div>
         <div className="routine-grid">
           {routines.slice(0, 4).map((r) => (
-            <button
-              type="button"
-              className="routine-tile"
-              key={r.id}
-              onClick={() => actions.start(r.id)}
-            >
-              <Layers />
-              <span>
+            <div className="routine-tile" key={r.id}>
+              <Layers aria-hidden="true" />
+              <span className="flex-grow">
                 <strong>{r.name}</strong>
                 <small>{entries(s.data, r.id).length} exercises</small>
               </span>
-              <Play size={19} />
-            </button>
+              <button
+                type="button"
+                className="btn icon"
+                aria-label={`Start routine “${r.name}”`}
+                title={`Start routine “${r.name}”`}
+                onClick={() => actions.start(r.id)}
+              >
+                <Play aria-hidden="true" />
+              </button>
+            </div>
           ))}
         </div>
         {!routines.length && (

@@ -55,9 +55,10 @@ test("edits the two-week plan offline and starts the routine when its day comes 
     .getByLabel("Planned workout")
     .selectOption({ label: "Lower body" });
   await page.getByRole("button", { name: "Save plan" }).click();
-  await expect(schedule).toContainText(
-    "Back squat · Romanian deadlift · Weighted plank",
-  );
+  await expect(
+    schedule.getByRole("heading", { name: "Lower body" }),
+  ).toBeVisible();
+  await expect(schedule).not.toContainText("Back squat");
   await expect(
     schedule.getByRole("button", { name: "Thursday · Week 2, Lower body" }),
   ).toHaveText("L");
@@ -159,6 +160,6 @@ test("an older cached journal can create and schedule a new routine", async ({
     0,
   );
   await expect(
-    page.getByRole("button", { name: /Upper body.*exercises/ }),
+    page.getByRole("button", { name: "Start routine “Upper body”" }),
   ).toBeVisible();
 });

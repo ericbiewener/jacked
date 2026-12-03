@@ -1,5 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+test("only tapping Play starts a workout from Your routines", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the local demo" }).click();
+  const tile = page.locator(".routine-tile").filter({ hasText: "Lower body" });
+  await tile.getByText("Lower body", { exact: true }).tap();
+  await tile.getByText("3 exercises").tap();
+  const timer = page.getByRole("timer", { name: "Elapsed time" });
+  await expect(timer).toHaveCount(0);
+  await tile.getByRole("button", { name: "Start routine “Lower body”" }).tap();
+  await expect(timer).toBeVisible();
+  await expect(page.locator(".active-head h2")).toHaveText("Lower body");
+});
+
 test("saved duration stays fixed until a resumed workout finishes", async ({
   page,
 }) => {
@@ -51,7 +66,9 @@ test("routine entries and Quick Add control the rest timer independently", async
   await ignore.check();
   await page.getByRole("button", { name: "Save routine" }).click();
   await nav.getByRole("button", { name: "Workout", exact: true }).click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   const bench = page.locator(".exercise-card").first();
   const timer = page.getByRole("complementary", { name: "Rest timer" });
   await bench.getByLabel("Complete set 1").click();
@@ -88,7 +105,7 @@ test("finishing can update the source routine or leave it as it was", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
   const startUpper = page.getByRole("button", {
-    name: /Upper body.*exercises/,
+    name: "Start routine “Upper body”",
   });
   const first = page.locator(".exercise-card").first();
   const finish = page.getByRole("button", {
@@ -167,7 +184,9 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
     await navigator.serviceWorker.ready;
   });
   await context.setOffline(true);
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   const card = page.locator(".exercise-card").first();
   await expect(card.getByLabel("Set 1 weight in lb")).toHaveAttribute(
     "placeholder",
@@ -243,7 +262,9 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
     .getByRole("dialog", { name: "Finish workout?" })
     .getByRole("button", { name: "Finish workout", exact: true })
     .click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   for (const n of [1, 2, 3]) {
     await expect(card.getByLabel(`Set ${n} weight in lb`)).toHaveAttribute(
       "placeholder",
@@ -364,7 +385,9 @@ test("foreground expiry schedules the audio chime offline with notifications den
   await page.reload();
   await expect(rest).toHaveValue("2");
   await nav.getByRole("button", { name: "Workout", exact: true }).click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   const card = page.locator(".exercise-card").first();
   await card.getByLabel("Complete set 1").click();
   const timer = page.getByLabel("Rest timer");
@@ -402,7 +425,9 @@ test("one tagged workout notification follows rest changes and closes when the w
       ).map(({ title, body, icon }) => ({ title, body, icon })),
     );
   const workoutActive = [{ title: "Workout active", body: "", icon: "" }];
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   await expect.poll(notifications).toEqual(workoutActive);
   const first = page.locator(".exercise-card").first();
   await first.getByLabel("Complete set 1").click();
@@ -429,7 +454,9 @@ test("deleting a workout requires confirmation and only stops the selected sessi
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
-  await page.getByRole("button", { name: /Upper body.*exercises/ }).click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
   await page
     .locator(".exercise-card")
     .first()
@@ -476,6 +503,6 @@ test("deleting a workout requires confirmation and only stops the selected sessi
   await expect(page.locator(".saved-item")).toHaveCount(1);
   await expect(page.locator(".saved-item")).toContainText("9 sets");
   await expect(
-    page.getByRole("button", { name: /Lower body.*exercises/ }),
+    page.getByRole("button", { name: "Start routine “Lower body”" }),
   ).toBeVisible();
 });
