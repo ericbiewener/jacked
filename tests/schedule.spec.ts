@@ -85,6 +85,20 @@ test("edits the two-week plan offline and starts the routine when its day comes 
     "Romanian deadlift",
     "Weighted plank",
   ]);
+  await expect(schedule).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("timer", { name: "Elapsed time" })).toBeVisible();
+  await expect(schedule).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Finish Workout", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Finish workout?" })
+    .getByRole("button", { name: "Finish workout", exact: true })
+    .click();
+  await expect(today).toHaveAccessibleName(
+    "Thursday · Week 2, today, Lower body",
+  );
   await edit.click();
   await page.getByLabel("Planned workout").selectOption({ label: "Rest day" });
   await page.getByRole("button", { name: "Save plan" }).click();
@@ -92,7 +106,6 @@ test("edits the two-week plan offline and starts the routine when its day comes 
   await expect(schedule.getByRole("button", { name: /^Start / })).toHaveCount(
     0,
   );
-  await expect(page.getByRole("timer", { name: "Elapsed time" })).toBeVisible();
 });
 
 test("an older cached journal can create and schedule a new routine", async ({

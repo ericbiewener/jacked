@@ -31,6 +31,7 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
   const bench = card.getByRole("region", { name: "Barbell bench press" });
   const row = card.getByRole("region", { name: "Seated cable row" });
   const timer = page.getByRole("complementary", { name: "Rest timer" });
+  await bench.getByLabel("Set 1 weight in lb").fill("92.5");
   await bench.getByLabel("Complete set 1").click();
   await expect(timer).toContainText("1:30");
   await expect(row).toContainText("Up next");
@@ -40,6 +41,14 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
   await expect(row).toContainText("Up next");
   await row.getByLabel("Complete set 1").click();
   await expect(card).toContainText("Round 2");
+  await expect(bench.getByLabel("Set 2 weight in lb")).toHaveAttribute(
+    "placeholder",
+    "92.5",
+  );
+  await expect(row.getByLabel("Set 2 weight in lb")).toHaveAttribute(
+    "placeholder",
+    "80",
+  );
   await expect(timer).toContainText("1:10");
   await timer.getByRole("button", { name: "Skip" }).click();
 
@@ -81,7 +90,7 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
   await expect(card).toContainText("Round 3 of 3");
   await page.reload();
   await expect(card).toContainText("Round 3 of 3");
-  await expect(bench.getByLabel("Set 3 weight in lb")).toHaveValue("100");
+  await expect(bench.getByLabel("Set 3 weight in lb")).toHaveValue("92.5");
   await expect(row.getByLabel("Set 3 weight in lb")).toHaveValue("80");
   await expect(card.getByLabel("Set 3 reps")).toHaveCount(2);
   await expect(card.getByLabel("Next round")).toBeDisabled();

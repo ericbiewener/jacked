@@ -159,7 +159,7 @@ Routine entries and Quick Add use the same history lookup when adding an exercis
 2. Keep only completed sets for the same library exercise and tracking type. Select the workout with the latest start time among those with a match.
 3. In that workout, select the occurrence with the latest matching set completion time. Use its matching sets as the historical defaults. A later correction preserves the set's original completion time.
 
-Use the weight from the highest-numbered completed set in that occurrence for every row. Match reps or duration by set number. Display these suggestions as placeholders and accept them when the user taps the completion button.
+Initially suggest the weight from the highest-numbered completed set in that occurrence for every row. During the workout, a weight entered or recorded on a set becomes the default for later sets in the same exercise occurrence until another weight is entered. Match reps or duration by set number. Display these suggestions as placeholders and accept them when the user taps the completion button.
 
 For example, if the previous bench press performance consisted of:
 
@@ -178,7 +178,7 @@ then starting the exercise again should display:
 - A different routine containing bench press must display the same latest bench press history.
 - The user can override either default by entering a new value.
 - If the exercise has no matching performance, start with both fields empty.
-- Fetch/snapshot previous performance defaults before the current performance starts so that completing set 1 does not overwrite the historical reference for set 2.
+- Snapshot the previous performance when the exercise starts so its reps or duration remain available for each set.
 - When the user adds another set, copy the preceding row’s weight and leave reps or duration empty.
 
 A number explicitly entered by the user takes precedence over the displayed historical default for that field.
@@ -187,7 +187,7 @@ A number explicitly entered by the user takes precedence over the displayed hist
 
 A set can be completed in either of two ways:
 
-1. **Tap the completion checkbox/button.** Accept the explicitly entered value for each field where provided, otherwise accept its available historical default. If both effective values are valid, mark the set completed and record it.
+1. **Tap the completion checkbox/button.** Accept the explicitly entered value for each field where provided, otherwise accept its displayed default. If both effective values are valid, mark the set completed and record it.
 2. **Enter both required values.** When the user has explicitly entered and committed valid weight and reps/duration values for an incomplete set, automatically mark it completed and record it without requiring a separate tap.
 
 The intended interaction is:
@@ -262,7 +262,7 @@ A superset’s **Rest after** defaults to the first exercise in each round. Choo
 - Keep the countdown visible within the app, regardless of which exercise the user is viewing.
 - Show remaining time in a readable minutes-and-seconds format.
 - Offer controls to adjust the remaining time or skip the current rest. An adjustment updates the deadline for this countdown only. Skipping cancels the deadline and its alert.
-- At expiry in the foreground, sound the in-app alert and show that rest has ended, including while offline.
+- At expiry, dismiss the countdown automatically and clear its saved deadline. In the foreground, sound the in-app alert once, including while offline.
 - Persist the deadline locally so that foreground/background transitions, page reloads, and app restoration can recover the correct remaining time.
 - Calculate remaining time from the deadline rather than assuming JavaScript interval callbacks will execute precisely in the background.
 - If undoing the set that just started the active timer, cancel that timer unless a newer set has already replaced it.
@@ -270,7 +270,7 @@ A superset’s **Rest after** defaults to the first exercise in each round. Choo
 
 ### 7.3 Android notification and background operation
 
-Ship the installed PWA for the first release. It must provide an in-app countdown and foreground expiry alert, including when notification permission is denied. On return from suspension, show the remaining time from the saved deadline or show that rest has ended.
+Ship the installed PWA for the first release. It must provide an in-app countdown and foreground expiry alert, including when notification permission is denied. On return from suspension, show the countdown only if time remains before the saved deadline.
 
 - Explain why workout notifications are useful when requesting permission.
 - Where supported, maintain one notification for the active workout. Tapping it returns to that workout. Between rests it shows that the workout is active. During rest it shows a live countdown if supported, or the time rest ends.
@@ -414,7 +414,7 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 11. **Quick-add ordering:** Recently quick-added exercises move to the top of the full searchable library. Never-added exercises remain selectable.
 12. **Set undo and editing:** Undo a completed row and verify its record is reversed. Complete it again and verify there is exactly one record. Correct a completed row and verify the existing record is updated.
 13. **Timer controls.** Complete a set with an exercise-specific rest override. Adjust the remaining time, then complete a second set before expiry. Verify the second set starts its full rest period. Skip that rest and verify neither canceled deadline sounds an alert.
-14. **Android PWA.** On a physical Android phone, verify the installed PWA gives a visible countdown and audible expiry alert in the foreground, including offline with notification permission denied and sound enabled. Lock the phone during a rest and reopen the app before and after the deadline. Verify the correct remaining time or expired state. With notifications enabled, test persistence, countdown display, expiry sound, and tap-to-open in the foreground, background, and while locked. Document supported behavior and limitations as required by section 7.3.
+14. **Android PWA.** On a physical Android phone, verify the installed PWA gives a visible countdown and audible expiry alert in the foreground, including offline with notification permission denied and sound enabled. Lock the phone during a rest and reopen the app before and after the deadline. Verify the correct remaining time before expiry and automatic dismissal afterward. With notifications enabled, test persistence, countdown display, expiry sound, and tap-to-open in the foreground, background, and while locked. Document supported behavior and limitations as required by section 7.3.
 15. **Reload recovery:** Reload during a workout and recover the same workout ID, occurrence IDs and order, input values, completed rows, and current timer deadline.
 16. **Offline recording:** Go offline, start a workout, complete a set, reload, clear the workout, and reconnect. Verify the workout, its ordered occurrences, and the set linked to the correct occurrence reach Supabase exactly once.
 17. **Routine management.** Create a routine, reorder its entries, then duplicate, edit, and delete the routine. Verify exercise history is preserved. Start an empty workout successfully.

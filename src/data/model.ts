@@ -46,6 +46,8 @@ export type Page =
   | "Settings";
 export interface Draft {
   weight: string;
+  // Fallback for an added row when its source weight is no longer available.
+  copiedWeightKg?: number;
   amount: string;
   unit: Unit;
   previous?: Pick<SetRecord, "weight_kg" | "amount">;
@@ -64,6 +66,12 @@ export interface Device {
   interval: string | null;
   sections: Record<string, Section>;
   timer: { set: string; end: number; alerted: boolean } | null;
+}
+export function runningRestTimer(
+  timer: Device["timer"] | undefined,
+  now: number,
+) {
+  return timer && !timer.alerted && timer.end > now ? timer : null;
 }
 export function emptyDevice(): Device {
   return {
@@ -299,15 +307,35 @@ export function start(s: SessionData, routine: string | null, now: number) {
   }
   return id;
 }
-export function suggestedWeightKg(view: Section, row: Draft) {
+export function suggestedWeightKg(
+  s: SessionData,
+  occ: string,
+  n: number,
+  row: Draft,
+) {
+  const view = s.local.sections[occ];
+  let copied = row.copiedWeightKg;
+  for (let prior = n - 1; prior > 0; prior--) {
+    const record = s.data.completed_sets[setId(occ, prior)];
+    if (record) {
+      if (record.tracking === view.tracking) return record.weight_kg;
+      continue;
+    }
+    const draft = view.rows[prior];
+    if (!draft) continue;
+    if (validWeight(draft.weight))
+      return kilograms(Number(draft.weight), draft.unit);
+    copied ??= draft.copiedWeightKg;
+  }
   // The history snapshot's integer keys enumerate in set-number order.
   return (
+    copied ??
     Object.values(view.history ?? {}).at(-1)?.weight_kg ??
     row.previous?.weight_kg
   );
 }
-function draftWeightKg(view: Section, row: Draft) {
-  if (!row.weight.trim()) return suggestedWeightKg(view, row);
+function draftWeightKg(s: SessionData, occ: string, n: number, row: Draft) {
+  if (!row.weight.trim()) return suggestedWeightKg(s, occ, n, row);
   if (validWeight(row.weight)) return kilograms(Number(row.weight), row.unit);
 }
 export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
@@ -322,11 +350,12 @@ export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
   const weightKg =
     lastRecord?.set_number === lastNumber
       ? lastRecord.weight_kg
-      : draft && draftWeightKg(view, draft);
+      : draft && draftWeightKg(s, occ, lastNumber, draft);
   const unit = prefs(s).unit;
   const n = setNumber ?? lastNumber + 1;
   view.rows[n] = {
-    weight: weightKg == null ? "" : displayWeight(weightKg, unit),
+    weight: "",
+    copiedWeightKg: weightKg,
     unit,
     amount: "",
     previous: view.history?.[n],
@@ -372,8 +401,12 @@ export function prepareCompletion(
     s.data.completed_sets[id]
   )
     return;
-  if (!manual && (!row.weight.trim() || !row.amount.trim())) return;
-  const weight = draftWeightKg(view, row);
+  if (
+    !manual &&
+    ((!row.weight.trim() && row.copiedWeightKg == null) || !row.amount.trim())
+  )
+    return;
+  const weight = draftWeightKg(s, occ, n, row);
   const amount = row.amount.trim()
     ? whole(row.amount)
       ? Number(row.amount)

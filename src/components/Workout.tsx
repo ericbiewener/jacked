@@ -11,7 +11,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   addSetRow,
   append,
@@ -22,6 +22,7 @@ import {
   type Occurrence,
   occurrences,
   prefs,
+  runningRestTimer,
   type SessionData,
   type SetRecord,
   setId,
@@ -53,17 +54,14 @@ import {
 import { useWorkoutActions } from "./workout-actions";
 export function TimerBar() {
   const { s, run, now } = useUI(),
-    t = s.local.timer;
+    t = runningRestTimer(s.local.timer, now);
   if (!t) return null;
-  const remaining = Math.max(0, Math.ceil((t.end - now) / 1000));
   function adjust(n: number) {
     void run((f) => {
-      if (
-        f.local.timer &&
-        f.local.timer.set === t?.set &&
-        !f.local.timer.alerted
-      )
-        f.local.timer.end = Math.max(Date.now(), f.local.timer.end + n * 1000);
+      const at = Date.now();
+      const timer = runningRestTimer(f.local.timer, at);
+      if (timer && timer.set === t?.set)
+        timer.end = Math.max(at, timer.end + n * 1000);
     }, false);
   }
   return (
@@ -71,28 +69,24 @@ export function TimerBar() {
       <Timer />
       <div>
         <small>Rest timer</small>
-        <b>{remaining ? clock(remaining) : "Rest ended"}</b>
+        <b>{clock(Math.ceil((t.end - now) / 1000))}</b>
       </div>
       <div className="timer-controls">
-        {remaining > 0 && (
-          <>
-            <button type="button" onClick={() => adjust(-15)}>
-              −15s
-            </button>
-            <button type="button" onClick={() => adjust(15)}>
-              +15s
-            </button>
-          </>
-        )}
+        <button type="button" onClick={() => adjust(-15)}>
+          −15s
+        </button>
+        <button type="button" onClick={() => adjust(15)}>
+          +15s
+        </button>
         <button
           type="button"
           onClick={() =>
             run((f) => {
-              f.local.timer = null;
+              if (f.local.timer?.set === t.set) f.local.timer = null;
             }, false)
           }
         >
-          {remaining ? "Skip" : "Dismiss"}
+          Skip
         </button>
       </div>
     </aside>
@@ -113,22 +107,29 @@ function DraftRow({
 }) {
   const { s, run, store, error } = useUI(),
     unit = prefs(s).unit,
-    suggestedWeight = suggestedWeightKg(s.local.sections[o.id], draft);
+    suggestedWeight = suggestedWeightKg(s, o.id, n, draft),
+    weightHint =
+      suggestedWeight == null ? "—" : displayWeight(suggestedWeight, unit);
   const weightInput = useRef<HTMLInputElement>(null),
     amountInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (draft.copiedWeightKg != null && weightInput.current)
+      weightInput.current.value = weightHint;
+  }, [draft.copiedWeightKg, weightHint]);
   const change = (field: "weight" | "amount", value: string) =>
     void run((f) => {
       const section = f.local.sections[o.id];
       if (section && !f.data.completed_sets[setId(o.id, n)]) {
         section.rows[n] ??= { ...draft };
         section.rows[n][field] = value;
+        if (field === "weight") delete section.rows[n].copiedWeightKg;
       }
     }, false);
   const commit = (manual: boolean) => {
     unlockAudio();
     void store
       .recordSet(o.id, n, manual, {
-        ...draft,
+        previous: draft.previous,
         weight: weightInput.current?.value ?? draft.weight,
         amount: amountInput.current?.value ?? draft.amount,
         unit,
@@ -145,9 +146,7 @@ function DraftRow({
         ref={weightInput}
         onFocus={(e) => e.currentTarget.select()}
         defaultValue={draft.weight}
-        placeholder={
-          suggestedWeight == null ? "—" : displayWeight(suggestedWeight, unit)
-        }
+        placeholder={weightHint}
         onChange={(e) => change("weight", e.target.value)}
         onBlur={() => commit(false)}
         onKeyDown={(e) => {

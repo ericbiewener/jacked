@@ -267,7 +267,7 @@ export default function Journal({
           )}
           {page === "Workout" ? (
             <div className="workout-log">
-              <WorkoutSchedule />
+              {!activeWorkout && <WorkoutSchedule />}
               <div className="workout-content">
                 <WorkoutView />
               </div>

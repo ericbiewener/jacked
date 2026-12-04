@@ -218,14 +218,28 @@ describe("workout journal", () => {
 
     rows[2].weight = "72.5";
     addSetRow(s, occ);
-    expect(rows[3]).toMatchObject({ weight: "72.5", amount: "", unit: "lb" });
+    expect(rows[3]).toMatchObject({
+      copiedWeightKg: kilograms(72.5, "lb"),
+      amount: "",
+      unit: "lb",
+    });
 
     rows[3].amount = "8";
     complete(s, occ, 3, false, 20);
-    sets(s.data, occ)[0].weight_kg = 32.5;
+    const recorded = sets(s.data, occ)[0];
+    expect(recorded.weight_kg).toBe(kilograms(72.5, "lb"));
+    recorded.weight_kg = 32.5;
     changeUnit(s, "kg");
     addSetRow(s, occ);
-    expect(rows[4]).toMatchObject({ weight: "32.5", amount: "", unit: "kg" });
+    expect(rows[4]).toMatchObject({
+      copiedWeightKg: 32.5,
+      amount: "",
+      unit: "kg",
+    });
+    recorded.weight_kg = 0;
+    rows[4].amount = "6";
+    complete(s, occ, 4, false, 30);
+    expect(sets(s.data, occ)[1]).toMatchObject({ weight_kg: 0, amount: 6 });
   });
   it("uses the final set's weight and each set's own reps from the latest matching occurrence", () => {
     const { s, exercise: e } = fixture(),

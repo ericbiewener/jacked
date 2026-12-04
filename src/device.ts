@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { prefs } from "./data/model";
+import { useEffect, useEffectEvent } from "react";
+import { prefs, runningRestTimer } from "./data/model";
 import type { JournalStore, Snapshot } from "./data/store";
 import { androidApp, workoutNotification } from "./native";
 
@@ -79,18 +79,17 @@ export function useDevice(
     };
   }, [active, awake]);
   useEffect(() => {
-    if (!timer || timer.alerted || timer.end > now) return;
-    let expired = false;
+    if (!timer || runningRestTimer(timer, now)) return;
+    let shouldAlert = false;
     void store
       .update((fresh) => {
         const t = fresh.local.timer;
-        if (t && t.set === timer.set && t.end === timer.end && !t.alerted) {
-          t.alerted = true;
-          expired = true;
-        }
+        const matches = t?.set === timer.set && t.end === timer.end;
+        shouldAlert = matches && !t.alerted;
+        if (matches) fresh.local.timer = null;
       }, false)
       .then(() => {
-        if (expired) {
+        if (shouldAlert) {
           chime();
           navigator.vibrate?.([120, 80, 120]);
         }
@@ -98,8 +97,10 @@ export function useDevice(
       .catch(() => {});
   }, [now, timer, store]);
   const name = s && active ? s.data.workouts[active]?.name : "";
-  const end = timer?.end,
-    alerted = timer?.alerted;
+  const end = runningRestTimer(timer, now)?.end;
+  const shouldSoundOnExpiry = useEffectEvent(
+    () => !!timer && !timer.alerted && timer.end <= now,
+  );
   useEffect(() => {
     if (active === undefined || notifications === "checking") return;
     if (androidApp) {
@@ -108,7 +109,7 @@ export function useDevice(
           active
             ? {
                 title: name || "Workout active",
-                end: alerted ? undefined : end,
+                end,
               }
             : {},
         )
@@ -116,6 +117,7 @@ export function useDevice(
       return;
     }
     if (notifications !== "granted" || !("serviceWorker" in navigator)) return;
+    const expired = shouldSoundOnExpiry();
     let live = true;
     void (async () => {
       const reg = await navigator.serviceWorker.ready;
@@ -124,17 +126,14 @@ export function useDevice(
         await dismissNotification();
         return;
       }
-      const restBody =
-        end && !alerted
-          ? `Rest ends at ${new Date(end).toLocaleTimeString()}. Tap to open your workout.`
-          : alerted
-            ? "Rest ended. Your workout is active."
-            : undefined;
+      const restBody = end
+        ? `Rest ends at ${new Date(end).toLocaleTimeString()}. Tap to open your workout.`
+        : undefined;
       await reg.showNotification((restBody && name) || "Workout active", {
         tag: "jacked-workout",
         icon: restBody ? "/icon-192.png" : undefined,
         body: restBody,
-        silent: !alerted,
+        silent: !expired,
         requireInteraction: true,
         data: { workout: active },
       });
@@ -142,5 +141,5 @@ export function useDevice(
     return () => {
       live = false;
     };
-  }, [active, name, end, alerted, notifications]);
+  }, [active, name, end, notifications]);
 }

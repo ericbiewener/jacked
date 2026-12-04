@@ -7,7 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import type { Exercise } from "../data/model";
+import { type Exercise, runningRestTimer } from "../data/model";
 import { imageBlob, type JournalStore, type Snapshot } from "../data/store";
 import type { FinishPrompt } from "./FinishWorkout";
 export interface UI {
@@ -40,7 +40,7 @@ export function Modal({
   description?: string;
 }) {
   const ui = useContext(Context),
-    timer = ui?.s.local.timer;
+    timer = ui && runningRestTimer(ui.s.local.timer, ui.now);
   return (
     <Dialog.Root
       open
@@ -64,9 +64,7 @@ export function Modal({
           </div>
           {timer && ui && (
             <div className="modal-timer" role="timer">
-              {timer.end > ui.now
-                ? `Rest · ${clock(Math.ceil((timer.end - ui.now) / 1000))}`
-                : "Rest ended"}
+              Rest · {clock(Math.ceil((timer.end - ui.now) / 1000))}
             </div>
           )}
           {description && (

@@ -710,7 +710,7 @@ strong {
   justify-content: space-between;
 }
 @media (min-width: 941px) {
-  .workout-log {
+  .workout-log:has(> .workout-schedule) {
     display: grid;
     grid-template-columns: minmax(19rem, 1fr) minmax(0, 2fr);
     align-items: start;

@@ -197,6 +197,10 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
     .click();
   await expect(page.getByLabel("Rest timer")).toBeVisible();
   await card.getByLabel("Set 2 weight in lb").fill("82.5");
+  await expect(card.getByLabel("Set 3 weight in lb")).toHaveAttribute(
+    "placeholder",
+    "82.5",
+  );
   await card
     .getByRole("button", { name: "Complete set 2", exact: true })
     .click();
@@ -213,6 +217,7 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
   await card.getByRole("button", { name: "Add set" }).click();
   await expect(card.getByLabel("Set 5 weight in lb")).toHaveValue("45");
   await addedWeight.fill("47.5");
+  await expect(card.getByLabel("Set 5 weight in lb")).toHaveValue("47.5");
   await page.reload();
   await expect(addedWeight).toHaveValue("47.5");
   await expect(page.getByLabel("Rest timer")).toBeVisible();
@@ -331,9 +336,11 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
   await page.getByLabel("Set 1 weight in lb").fill("0");
   await page.getByLabel("Set 1 seconds").fill("45");
   await page.getByLabel("Set 1 seconds").press("Enter");
-  await expect(page.getByLabel("Rest timer")).toContainText("Rest ended");
+  await expect(page.locator(".logged")).toHaveCount(1);
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByLabel("Rest timer")).toContainText("Rest ended");
+  await expect(page.locator(".logged")).toHaveCount(1);
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
   await page.getByLabel("Options for Side plank").click();
   await page.getByRole("menuitem", { name: "Notes and history" }).click();
   const detail = page.getByRole("dialog", { name: "Side plank", exact: true });
@@ -352,6 +359,8 @@ test("foreground expiry schedules the audio chime offline with notifications den
   page,
   context,
 }) => {
+  const start = new Date("2026-12-04T18:00:00Z");
+  await page.clock.setFixedTime(start);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Browser.setPermission", {
     browserContextId: (await cdp.send("Target.getTargetInfo")).targetInfo
@@ -396,12 +405,20 @@ test("foreground expiry schedules the audio chime offline with notifications den
   await timer.getByRole("button", { name: "Skip" }).click();
   await expect(timer).toHaveCount(0);
   await card.getByLabel("Complete set 2").click();
-  await expect(timer).toContainText("Rest ended");
+  await expect(timer).toBeVisible();
+  await page.getByRole("button", { name: "Quick Add" }).click();
+  const picker = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(picker.getByRole("timer")).toContainText("0:02");
+  await page.clock.setFixedTime(new Date(start.getTime() + 2000));
+  await expect(picker.getByRole("timer")).toHaveCount(0);
+  await picker.getByRole("button", { name: "Close dialog" }).click();
+  await expect(timer).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.dataset.tones))
     .toBe("2");
   await page.reload();
-  await expect(timer).toContainText("Rest ended");
+  await expect(card.locator(".logged")).toHaveCount(2);
+  await expect(timer).toHaveCount(0);
   expect(
     await page.evaluate(() => document.documentElement.dataset.tones),
   ).toBeUndefined();
@@ -410,6 +427,8 @@ test("one tagged workout notification follows rest changes and closes when the w
   page,
   context,
 }) => {
+  const start = new Date("2026-12-04T18:00:00Z");
+  await page.clock.setFixedTime(start);
   await context.grantPermissions(["notifications"]);
   await page.goto("/");
   await page.getByText("Explore the local demo").click();
@@ -422,13 +441,18 @@ test("one tagged workout notification follows rest changes and closes when the w
         await (
           await navigator.serviceWorker.ready
         ).getNotifications({ tag: "jacked-workout" })
-      ).map(({ title, body, icon }) => ({ title, body, icon })),
+      ).map(({ title, body, icon, silent }) => ({ title, body, icon, silent })),
     );
-  const workoutActive = [{ title: "Workout active", body: "", icon: "" }];
+  const workoutActive = {
+    title: "Workout active",
+    body: "",
+    icon: "",
+    silent: true,
+  };
   await page
     .getByRole("button", { name: "Start routine “Upper body”" })
     .click();
-  await expect.poll(notifications).toEqual(workoutActive);
+  await expect.poll(notifications).toEqual([workoutActive]);
   const first = page.locator(".exercise-card").first();
   await first.getByLabel("Complete set 1").click();
   await expect
@@ -438,7 +462,15 @@ test("one tagged workout notification follows rest changes and closes when the w
   await page.getByRole("button", { name: "+15s" }).click();
   await expect.poll(notifications).not.toEqual(before);
   await page.getByRole("button", { name: "Skip", exact: true }).click();
-  await expect.poll(notifications).toEqual(workoutActive);
+  await expect.poll(notifications).toEqual([workoutActive]);
+  await first.getByLabel("Complete set 2").click();
+  await expect
+    .poll(notifications)
+    .toMatchObject([{ body: expect.stringContaining("Rest ends at") }]);
+  await page.clock.setFixedTime(new Date(start.getTime() + 90_000));
+  await expect
+    .poll(notifications)
+    .toEqual([{ ...workoutActive, silent: false }]);
   await page
     .getByRole("button", { name: "Finish Workout", exact: true })
     .click();

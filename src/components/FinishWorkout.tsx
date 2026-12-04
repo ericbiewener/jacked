@@ -29,7 +29,9 @@ export function FinishWorkout({
   const hasDraft = Object.entries(s.local.sections).some(([id, view]) =>
     Object.entries(view.rows).some(
       ([n, row]) =>
-        (row.weight.trim() || row.amount.trim()) &&
+        (row.weight.trim() ||
+          row.copiedWeightKg != null ||
+          row.amount.trim()) &&
         !s.data.completed_sets[setId(id, Number(n))],
     ),
   );
