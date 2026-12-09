@@ -8,10 +8,17 @@ import {
   Link2,
   Play,
   Plus,
+  Square,
   Timer,
   Trash2,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   addSetRow,
   append,
@@ -105,37 +112,67 @@ function DraftRow({
   tracking: "timed" | "reps";
   inRound: boolean;
 }) {
-  const { s, run, store, error } = useUI(),
+  const { s, run, store, error, now } = useUI(),
     unit = prefs(s).unit,
     suggestedWeight = suggestedWeightKg(s, o.id, n, draft),
-    weightHint =
-      suggestedWeight == null ? "—" : displayWeight(suggestedWeight, unit);
+    suggested =
+      suggestedWeight == null ? "" : displayWeight(suggestedWeight, unit),
+    startedAt = draft.stopwatchStartedAt,
+    stopwatchLabel =
+      startedAt === undefined ? "Start stopwatch" : "Stop stopwatch";
   const weightInput = useRef<HTMLInputElement>(null),
-    amountInput = useRef<HTMLInputElement>(null);
+    amountInput = useRef<HTMLInputElement>(null),
+    completeButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (draft.copiedWeightKg != null && weightInput.current)
-      weightInput.current.value = weightHint;
-  }, [draft.copiedWeightKg, weightHint]);
-  const change = (field: "weight" | "amount", value: string) =>
+    if (draft.weight === undefined && weightInput.current)
+      weightInput.current.value = suggested;
+  }, [draft.weight, suggested]);
+  const editDraft = (edit: (row: Draft) => void) =>
     void run((f) => {
-      const section = f.local.sections[o.id];
-      if (section && !f.data.completed_sets[setId(o.id, n)]) {
-        section.rows[n] ??= { ...draft };
-        section.rows[n][field] = value;
-        if (field === "weight") delete section.rows[n].copiedWeightKg;
+      const view = f.local.sections[o.id];
+      if (
+        view &&
+        (view.rows[n] || inRound) &&
+        !f.data.completed_sets[setId(o.id, n)]
+      ) {
+        view.rows[n] ??= { ...draft };
+        edit(view.rows[n]);
       }
     }, false);
+  function toggleStopwatch() {
+    const at = Date.now();
+    editDraft((row) => {
+      if (row.stopwatchStartedAt !== startedAt) return;
+      if (startedAt === undefined) row.stopwatchStartedAt = at;
+      else {
+        row.amount = String(Math.max(1, Math.floor((at - startedAt) / 1000)));
+        delete row.stopwatchStartedAt;
+      }
+    });
+  }
   const commit = (manual: boolean) => {
+    if (startedAt !== undefined) return;
     unlockAudio();
+    const weight = weightInput.current?.value;
     void store
       .recordSet(o.id, n, manual, {
-        previous: draft.previous,
-        weight: weightInput.current?.value ?? draft.weight,
+        ...draft,
+        weight:
+          draft.weight === undefined && weight === suggested
+            ? undefined
+            : weight,
         amount: amountInput.current?.value ?? draft.amount,
         unit,
       })
       .catch((e) => error(e.message));
   };
+  function commitOnBlur(e: FocusEvent<HTMLInputElement>) {
+    if (
+      e.relatedTarget === completeButton.current ||
+      !e.currentTarget.parentElement?.contains(e.relatedTarget)
+    )
+      commit(false);
+  }
   return (
     <div className="set-row">
       {!inRound && <b className="set-num">{n}</b>}
@@ -144,25 +181,40 @@ function DraftRow({
         inputMode="decimal"
         autoComplete="off"
         ref={weightInput}
+        onBlur={commitOnBlur}
         onFocus={(e) => e.currentTarget.select()}
-        defaultValue={draft.weight}
-        placeholder={weightHint}
-        onChange={(e) => change("weight", e.target.value)}
-        onBlur={() => commit(false)}
+        defaultValue={draft.weight ?? suggested}
+        placeholder="0"
+        onChange={(e) => {
+          const weight = e.currentTarget.value;
+          editDraft((row) => {
+            row.weight = weight;
+            delete row.copiedWeightKg;
+          });
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
       />
       <input
+        key={startedAt ?? "manual"}
         aria-label={`Set ${n} ${tracking === "reps" ? "reps" : "seconds"}`}
         inputMode="numeric"
         autoComplete="off"
         ref={amountInput}
+        onBlur={commitOnBlur}
         onFocus={(e) => e.currentTarget.select()}
-        defaultValue={draft.amount}
+        disabled={startedAt !== undefined}
+        {...(startedAt === undefined
+          ? { defaultValue: draft.amount }
+          : { value: Math.max(0, Math.floor((now - startedAt) / 1000)) })}
         placeholder={draft.previous ? String(draft.previous.amount) : "—"}
-        onChange={(e) => change("amount", e.target.value)}
-        onBlur={() => commit(false)}
+        onChange={(e) => {
+          const amount = e.currentTarget.value;
+          editDraft((row) => {
+            row.amount = amount;
+          });
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
@@ -170,7 +222,9 @@ function DraftRow({
       <button
         type="button"
         className="complete"
+        ref={completeButton}
         aria-label={`Complete set ${n}`}
+        disabled={startedAt !== undefined}
         onClick={() => commit(true)}
       >
         <Check size={19} />
@@ -188,6 +242,18 @@ function DraftRow({
           }
         >
           <Trash2 />
+        </button>
+      )}
+      {tracking === "timed" && (
+        <button
+          type="button"
+          className="set-stopwatch"
+          aria-label={`${stopwatchLabel} for set ${n}`}
+          onPointerDown={(e) => e.currentTarget.focus()}
+          onClick={toggleStopwatch}
+        >
+          {startedAt === undefined ? <Timer size={16} /> : <Square size={16} />}
+          {stopwatchLabel}
         </button>
       )}
     </div>
@@ -210,7 +276,6 @@ function SetRow({
   if (!r) {
     const last = n > 1 ? s.data.completed_sets[setId(o.id, n - 1)] : undefined;
     const draft = view.rows[n] ?? {
-      weight: "",
       amount: "",
       unit,
       previous:
@@ -358,16 +423,6 @@ function ExerciseCard({
           label={`Options for ${e.name}`}
           items={[
             { text: "Notes and history", action: () => detail(e.id) },
-            {
-              text: o.ignore_rest_timer
-                ? "Use rest timer"
-                : "Ignore rest timer",
-              action: () =>
-                run((f) => {
-                  const current = f.data.occurrences[o.id];
-                  if (current) current.ignore_rest_timer = !o.ignore_rest_timer;
-                }),
-            },
             ...actions,
             {
               text: rec.length
@@ -782,7 +837,7 @@ export function WorkoutView() {
                     f.data.exercises[member.exercise_id],
                     true,
                     Date.now(),
-                    { id: member.id },
+                    member.id,
                   );
                   return f.data.occurrences[member.id];
                 },
@@ -802,12 +857,10 @@ export function WorkoutView() {
           title="Quick Add"
           quick
           onClose={() => setPick(false)}
-          onPick={async (e, ignoreRestTimer) => {
+          onPick={async (e) => {
             if (
               await run((f) => {
-                append(f, f.data.exercises[e.id], true, Date.now(), {
-                  ignoreRestTimer,
-                });
+                append(f, f.data.exercises[e.id], true, Date.now());
               })
             )
               setPick(false);

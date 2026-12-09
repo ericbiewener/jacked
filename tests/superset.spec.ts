@@ -41,14 +41,8 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
   await expect(row).toContainText("Up next");
   await row.getByLabel("Complete set 1").click();
   await expect(card).toContainText("Round 2");
-  await expect(bench.getByLabel("Set 2 weight in lb")).toHaveAttribute(
-    "placeholder",
-    "92.5",
-  );
-  await expect(row.getByLabel("Set 2 weight in lb")).toHaveAttribute(
-    "placeholder",
-    "80",
-  );
+  await expect(bench.getByLabel("Set 2 weight in lb")).toHaveValue("92.5");
+  await expect(row.getByLabel("Set 2 weight in lb")).toHaveValue("80");
   await expect(timer).toContainText("1:10");
   await timer.getByRole("button", { name: "Skip" }).click();
 
@@ -103,6 +97,7 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
 test("creates a routine superset with a timed library partner, disables rest and ungroups logged sets", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date("2026-12-09T18:00:00Z"));
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
@@ -142,7 +137,14 @@ test("creates a routine superset with a timed library partner, disables rest and
     "placeholder",
     "30",
   );
+  await plank
+    .getByRole("button", { name: "Start stopwatch for set 1" })
+    .click();
+  await plank.getByRole("button", { name: "Stop stopwatch for set 1" }).click();
+  await expect(plank.getByLabel("Set 1 seconds")).toHaveValue("1");
+  await plank.getByLabel("Set 1 seconds").fill("20");
   await plank.getByLabel("Complete set 1").click();
+  await expect(plank.locator(".logged .record-value")).toHaveText(["45", "20"]);
   await card
     .getByRole("region", { name: "Barbell bench press" })
     .getByLabel("Complete set 1")

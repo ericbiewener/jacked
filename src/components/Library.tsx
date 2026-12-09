@@ -39,7 +39,7 @@ export function EditSet({
     [error, setError] = useState("");
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!validWeight(weight) || !whole(amount)) {
+    if ((weight.trim() && !validWeight(weight)) || !whole(amount)) {
       setError("Enter a nonnegative weight and a positive whole number.");
       return;
     }
@@ -59,8 +59,8 @@ export function EditSet({
         <label>
           Weight ({unit})
           <input
-            required
             inputMode="decimal"
+            placeholder="0"
             value={weight}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setWeight(e.target.value)}

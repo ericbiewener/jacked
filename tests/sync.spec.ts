@@ -277,7 +277,6 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .filter((row) => row.id !== o)
       .sort((a, b) => a.rank - b.rank);
     expect(pair).toHaveLength(2);
-    expect(pair.every((row) => row.ignore_rest_timer)).toBe(true);
     expect(pair[0].superset_id).toBeTruthy();
     expect(pair[1].superset_id).toBe(pair[0].superset_id);
     expect(pair.map((row) => row.superset_rest)).toEqual([null, true]);
@@ -323,7 +322,6 @@ test("private Data API and two offline devices reconcile records and conflicts",
         routine_id: routine.id,
         exercise_id: e.id,
         default_sets: null,
-        ignore_rest_timer: true,
         superset_id: pair[0].superset_id,
       });
     }

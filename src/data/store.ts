@@ -22,6 +22,7 @@ import {
 } from "./model";
 
 export interface Snapshot extends SessionData {
+  cacheVersion?: 2;
   base: Journal;
   revision: number;
   conflicts: Conflict[];
@@ -36,10 +37,31 @@ export function deleteWorkout(s: Snapshot, id: string) {
   }
   removeWorkoutRecords(s.data, records);
 }
+function removeLegacyRestPreferences(journal: Journal) {
+  for (const table of ["routine_entries", "occurrences"] as const)
+    for (const row of Object.values(journal[table]))
+      if ("ignore_rest_timer" in row) delete row.ignore_rest_timer;
+}
 function upgradeJournal(s: Snapshot | undefined) {
   if (s) {
     s.data.schedule_days ??= {};
     s.base.schedule_days ??= {};
+    if (!s.cacheVersion) {
+      for (const view of Object.values(s.local.sections))
+        for (const row of Object.values(view.rows))
+          if (row.weight === "") delete row.weight;
+      removeLegacyRestPreferences(s.data);
+      removeLegacyRestPreferences(s.base);
+      s.conflicts = s.conflicts.filter((c) => {
+        if (c.table !== "routine_entries" && c.table !== "occurrences")
+          return true;
+        if (c.field === "ignore_rest_timer") return false;
+        for (const row of [c.mine, c.theirs])
+          if (row && typeof row === "object") delete row.ignore_rest_timer;
+        return true;
+      });
+      s.cacheVersion = 2;
+    }
   }
   return s;
 }
@@ -144,6 +166,7 @@ export class JournalStore {
       (await writeJournal(this.owner, (current) => {
         const journal = current ?? {
           owner: this.owner,
+          cacheVersion: 2,
           base: emptyJournal(),
           data: emptyJournal(),
           local: emptyDevice(),
@@ -224,6 +247,7 @@ export class JournalStore {
           throw Error("Sign in with the journal owner account.");
         // The phone can receive a new APK before the server migration is deployed.
         const supportsSchedule = remote.data.schedule_days !== undefined;
+        removeLegacyRestPreferences(remote.data);
         await this.update((s) => {
           if (s.conflicts.length || s.revision > remote.revision) return;
           remote.data.schedule_days ??= s.base.schedule_days;

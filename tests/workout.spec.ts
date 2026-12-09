@@ -47,25 +47,11 @@ test("saved duration stays fixed until a resumed workout finishes", async ({
   await expect(saved).toContainText("9 sets · 47:00");
 });
 
-test("routine entries and Quick Add control the rest timer independently", async ({
+test("routine and Quick Add sets start rest on completion", async ({
   page,
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore the local demo" }).click();
-  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
-  await nav.getByRole("button", { name: "Routines" }).click();
-  await page.getByLabel("Manage Upper body").click();
-  await page.getByRole("menuitem", { name: "Edit routine" }).click();
-  const benchEntry = page.getByRole("group", {
-    name: "Exercise 1: Barbell bench press",
-  });
-  const ignore = benchEntry.getByRole("checkbox", {
-    name: "Ignore rest timer",
-  });
-  await expect(ignore).not.toBeChecked();
-  await ignore.check();
-  await page.getByRole("button", { name: "Save routine" }).click();
-  await nav.getByRole("button", { name: "Workout", exact: true }).click();
   await page
     .getByRole("button", { name: "Start routine “Upper body”" })
     .click();
@@ -73,30 +59,66 @@ test("routine entries and Quick Add control the rest timer independently", async
   const timer = page.getByRole("complementary", { name: "Rest timer" });
   await bench.getByLabel("Complete set 1").click();
   await expect(bench.locator(".logged")).toHaveCount(1);
-  await expect(timer).toHaveCount(0);
+  await expect(timer).toBeVisible();
+  await timer.getByRole("button", { name: "Skip" }).click();
 
   await page.getByRole("button", { name: "Quick Add" }).click();
   const picker = page.getByRole("dialog", { name: "Quick Add" });
-  const quickIgnore = picker.getByRole("checkbox", {
-    name: "Ignore rest timer",
-  });
-  await expect(quickIgnore).toBeChecked();
-  await quickIgnore.uncheck();
   await picker.getByRole("button", { name: /Barbell bench press/ }).click();
   const added = page.locator(".exercise-card").last();
   await added.getByLabel("Complete set 1").click();
   await expect(timer).toBeVisible();
   await timer.getByRole("button", { name: "Skip" }).click();
-  await added.getByLabel("Options for Barbell bench press").click();
-  await page.getByRole("menuitem", { name: "Ignore rest timer" }).click();
-  await added.getByLabel("Options for Barbell bench press").click();
-  await expect(
-    page.getByRole("menuitem", { name: "Use rest timer" }),
-  ).toBeVisible();
   await page.reload();
   await added.getByLabel("Complete set 2").click();
   await expect(added.locator(".logged")).toHaveCount(2);
-  await expect(timer).toHaveCount(0);
+  await expect(timer).toBeVisible();
+});
+
+test("a timed set keeps its stopwatch offline and fills editable seconds when stopped", async ({
+  page,
+  context,
+}) => {
+  const start = new Date("2026-12-09T18:00:00Z");
+  await page.clock.setFixedTime(start);
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /start stopwatch/i }),
+  ).toHaveCount(0);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Quick Add" }).click();
+  await page.getByRole("button", { name: /Weighted plank/ }).click();
+  const plank = page
+    .locator(".exercise-card")
+    .filter({ hasText: "Weighted plank" });
+  const weight = plank.getByLabel("Set 1 weight in lb");
+  const seconds = plank.getByLabel("Set 1 seconds");
+  await expect(weight).toHaveValue("45");
+  await weight.fill("");
+  await seconds.fill("9");
+  await plank
+    .getByRole("button", { name: "Start stopwatch for set 1" })
+    .click();
+  await expect(plank.getByLabel("Complete set 1")).toBeDisabled();
+  await page.clock.setFixedTime(new Date(start.getTime() + 42000));
+  await page.reload();
+  await expect(seconds).toHaveValue("42");
+  await plank.getByRole("button", { name: "Stop stopwatch for set 1" }).click();
+  await expect(seconds).toBeEditable();
+  await expect(seconds).toHaveValue("42");
+  await expect(plank.getByLabel("Set 2 seconds")).toHaveValue("");
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
+  await page.reload();
+  await expect(seconds).toHaveValue("42");
+  await expect(weight).toHaveValue("");
+  await plank.getByLabel("Complete set 1").click();
+  await expect(plank.locator(".logged .record-value")).toHaveText(["0", "42"]);
+  await expect(page.getByLabel("Rest timer")).toBeVisible();
 });
 
 test("finishing can update the source routine or leave it as it was", async ({
@@ -188,19 +210,13 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
     .getByRole("button", { name: "Start routine “Upper body”" })
     .click();
   const card = page.locator(".exercise-card").first();
-  await expect(card.getByLabel("Set 1 weight in lb")).toHaveAttribute(
-    "placeholder",
-    "100",
-  );
+  await expect(card.getByLabel("Set 1 weight in lb")).toHaveValue("100");
   await card
     .getByRole("button", { name: "Complete set 1", exact: true })
     .click();
   await expect(page.getByLabel("Rest timer")).toBeVisible();
   await card.getByLabel("Set 2 weight in lb").fill("82.5");
-  await expect(card.getByLabel("Set 3 weight in lb")).toHaveAttribute(
-    "placeholder",
-    "82.5",
-  );
+  await expect(card.getByLabel("Set 3 weight in lb")).toHaveValue("82.5");
   await card
     .getByRole("button", { name: "Complete set 2", exact: true })
     .click();
@@ -271,10 +287,7 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
     .getByRole("button", { name: "Start routine “Upper body”" })
     .click();
   for (const n of [1, 2, 3]) {
-    await expect(card.getByLabel(`Set ${n} weight in lb`)).toHaveAttribute(
-      "placeholder",
-      "0",
-    );
+    await expect(card.getByLabel(`Set ${n} weight in lb`)).toHaveValue("0");
   }
   await expect(card.getByLabel("Set 1 reps")).toHaveAttribute(
     "placeholder",
@@ -306,11 +319,6 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
   await header.getByRole("button", { name: "New routine" }).click();
   await page.getByLabel("Routine name").fill("Core");
   await page.getByText("Add exercise", { exact: true }).click();
-  await expect(
-    page
-      .getByRole("dialog", { name: "Add to routine" })
-      .getByRole("checkbox", { name: "Ignore rest timer" }),
-  ).not.toBeChecked();
   await page.getByRole("button", { name: /Side plank/ }).click();
   await page.getByText("Add exercise", { exact: true }).click();
   await page.getByRole("button", { name: /Back squat/ }).click();
@@ -333,9 +341,9 @@ test("edits exercises and routines and uses timed rows", async ({ page }) => {
     .click();
   const heading = page.locator(".exercise-name");
   await expect(heading.locator("small")).toHaveText("Elbow under shoulder");
-  await page.getByLabel("Set 1 weight in lb").fill("0");
+  await expect(page.getByLabel("Set 1 weight in lb")).toHaveValue("");
   await page.getByLabel("Set 1 seconds").fill("45");
-  await page.getByLabel("Set 1 seconds").press("Enter");
+  await page.getByLabel("Set 1 seconds").press("Tab");
   await expect(page.locator(".logged")).toHaveCount(1);
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
   await page.reload();

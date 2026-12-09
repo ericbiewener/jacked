@@ -14,7 +14,7 @@ import {
   restMember,
 } from "../data/supersets";
 import { SupersetEditor } from "./SupersetEditor";
-import { Empty, IgnoreRestTimer, Menu, Modal, Picker, useUI } from "./shared";
+import { Empty, Menu, Modal, Picker, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
 
 export function RoutineEditor({
@@ -58,8 +58,6 @@ export function RoutineEditor({
               current.superset_id = row.superset_id;
             if (old.superset_rest !== row.superset_rest)
               current.superset_rest = row.superset_rest;
-            if (old.ignore_rest_timer !== row.ignore_rest_timer)
-              current.ignore_rest_timer = row.ignore_rest_timer;
           }
         }
       })
@@ -72,11 +70,7 @@ export function RoutineEditor({
     moveExerciseBlock(next, entry.id, target.id);
     setRows(next);
   }
-  function newEntry(
-    entryId: string,
-    exerciseId: string,
-    ignoreRestTimer = false,
-  ): Entry {
+  function newEntry(entryId: string, exerciseId: string): Entry {
     return {
       id: entryId,
       exercise_id: exerciseId,
@@ -85,7 +79,6 @@ export function RoutineEditor({
       default_sets: null,
       superset_id: null,
       superset_rest: null,
-      ignore_rest_timer: ignoreRestTimer,
     };
   }
   return (
@@ -160,25 +153,12 @@ export function RoutineEditor({
                 )}
               </div>
               <div className="entry-options">
-                {grouped ? (
+                {grouped && (
                   <small>
                     {trigger
                       ? `Rest after ${s.data.exercises[trigger.exercise_id].name}`
                       : "Rest off"}
                   </small>
-                ) : (
-                  <IgnoreRestTimer
-                    checked={r.ignore_rest_timer ?? false}
-                    onChange={(checked) =>
-                      setRows((rows) =>
-                        rows.map((row) =>
-                          row.id === r.id
-                            ? { ...row, ignore_rest_timer: checked }
-                            : row,
-                        ),
-                      )
-                    }
-                  />
                 )}
                 <button
                   type="button"
@@ -224,8 +204,8 @@ export function RoutineEditor({
         <Picker
           title="Add to routine"
           onClose={() => setPick(false)}
-          onPick={(e, ignoreRestTimer) => {
-            setRows([...rows, newEntry(ids(), e.id, ignoreRestTimer)]);
+          onPick={(e) => {
+            setRows([...rows, newEntry(ids(), e.id)]);
             setPick(false);
           }}
         />

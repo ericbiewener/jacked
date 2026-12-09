@@ -74,7 +74,7 @@ For images, provide a way to attach an image and display a thumbnail (for exampl
 Timed exercises, such as planks, still support weight because the movement may be weighted.
 
 - Use the weight field for both types.
-- A weight of zero is valid for an unweighted/bodyweight movement.
+- A blank weight records zero for a bodyweight movement.
 - Rep counts must be positive whole numbers; durations must be positive and stored in a consistent unit (seconds).
 - Allow decimal weights.
 - A timed exercise must not require or display a reps field; a repetition exercise must not require or display a duration field.
@@ -159,7 +159,7 @@ Routine entries and Quick Add use the same history lookup when adding an exercis
 2. Keep only completed sets for the same library exercise and tracking type. Select the workout with the latest start time among those with a match.
 3. In that workout, select the occurrence with the latest matching set completion time. Use its matching sets as the historical defaults. A later correction preserves the set's original completion time.
 
-Initially suggest the weight from the highest-numbered completed set in that occurrence for every row. During the workout, a weight entered or recorded on a set becomes the default for later sets in the same exercise occurrence until another weight is entered. Match reps or duration by set number. Display these suggestions as placeholders and accept them when the user taps the completion button.
+Initially suggest the weight from the highest-numbered completed set in that occurrence for every row. During the workout, a weight entered or recorded on a set becomes the default for later sets in the same exercise occurrence until another weight is entered. Match reps or duration by set number. Prefill the suggested weight so it can be selected, replaced, or cleared. Show suggested reps or seconds as a placeholder. Tapping the completion button accepts the displayed values.
 
 For example, if the previous bench press performance consisted of:
 
@@ -188,17 +188,11 @@ A number explicitly entered by the user takes precedence over the displayed hist
 A set can be completed in either of two ways:
 
 1. **Tap the completion checkbox/button.** Accept the explicitly entered value for each field where provided, otherwise accept its displayed default. If both effective values are valid, mark the set completed and record it.
-2. **Enter both required values.** When the user has explicitly entered and committed valid weight and reps/duration values for an incomplete set, automatically mark it completed and record it without requiring a separate tap.
+2. **Commit an entered rep count or duration.** Press Enter or leave the row after entering a positive whole number. Record the displayed weight, using zero if the field is empty. Moving between inputs in the row allows both values to be edited before completion.
 
-The intended interaction is:
+Each unfinished timed set also has a **Start stopwatch** button. While it runs, the seconds field shows elapsed time. **Stop stopwatch** fills the field with whole seconds, with a minimum of one. The duration stays editable until the set is completed. The running stopwatch and its result survive navigation and reloads on the same device.
 
-- If the set matches last time exactly, tap the checkbox without entering either field.
-- If only one field changes, edit that field and tap the checkbox to accept the other historical value.
-- As soon as both manually entered values are valid and committed, complete the set automatically.
-- If there is no history, entering both required values is sufficient to complete the set.
-- If a necessary value is missing or invalid, do not persist an incomplete set. Make it clear which value needs attention.
-
-For automatic completion, use committed input (such as confirming or leaving a field), not the first valid digit of a partially typed number. The existence of two historical defaults alone must never trigger completion on rendering.
+A historical placeholder alone never triggers automatic completion. Show a validation error when the user taps completion with invalid values or a missing rep count or duration.
 
 Upon completion:
 
@@ -247,16 +241,13 @@ Determine the timer duration for a completed set using:
 
 The first-use default is 90 seconds. The user can change it in Settings.
 
-Each routine entry has an **Ignore rest timer** checkbox, initially off. Quick Add starts with it on. The choice applies to that occurrence, including when the workout is resumed or saved as a routine.
-
-In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. The card shows one round at a time with one set per exercise. The initial round count uses the highest set number from any member’s matching history and defaults to one. Completing a round opens the next planned round. The final round stays visible when complete. **Add round** opens an extra round for all members. Earlier rounds remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets and individual timer preferences.
+In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. The card shows one round at a time with one set per exercise. The initial round count uses the highest set number from any member’s matching history and defaults to one. Completing a round opens the next planned round. The final round stays visible when complete. **Add round** opens an extra round for all members. Earlier rounds remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets.
 
 A superset’s **Rest after** defaults to the first exercise in each round. Choose another member or **Off** in the superset editor. Only the chosen member starts rest, using its exercise-specific duration or the global default. Logging the other members leaves the current countdown running. The grouping and rest choice carry over when resuming a workout, saving it as a routine, or duplicating a routine.
 
 ### 7.2 Timer behavior
 
-- For a standalone exercise marked **Ignore rest timer**, log its sets and leave the current timer and its alert alone.
-- For a timer-enabled exercise, start automatically upon a set transitioning from incomplete to complete, regardless of whether completion came from the checkbox or manual entry of both values.
+- Completing a standalone set starts rest, including exercises added with Quick Add. In a superset, completing the selected rest exercise starts the countdown.
 - Start even if the user is offline; synchronization must not delay it.
 - Use one active rest countdown at a time. Completing another timer-enabled set replaces the countdown using that set's applicable duration.
 - Keep the countdown visible within the app, regardless of which exercise the user is viewing.
@@ -407,8 +398,8 @@ The first release must pass the following scenarios. Section 7.3 defines the And
 4. **One-tap completion.** Tap the first row's checkbox without typing. It records 80 lb × 10, marks the row complete, and starts the rest timer.
 5. **Partial override:** Change the second row to 85 lb, leave its reps default at 6, and tap completion. The record is 85 lb × 6.
 6. **Automatic completion:** Enter and commit a valid weight and reps for a new row. The set logs automatically once both values are entered, with no duplicate insert.
-7. **Timed exercise:** Record a 25 lb plank for 45 seconds. The row uses duration, not reps. Next time, the historical weight and duration are available for one-tap completion.
-8. **No history:** Creating a new exercise results in blank input fields. An incomplete or invalid row cannot be accidentally recorded. Zero weight is accepted for bodyweight exercise.
+7. **Timed exercise.** Start the stopwatch for a 25 lb plank and stop it after 45 seconds. Verify the seconds field shows 45 and complete the set. Next time, the historical weight and duration are available for one-tap completion.
+8. **No history:** Creating a new exercise results in blank input fields. An incomplete or invalid row cannot be accidentally recorded. Completing a set with a blank weight records zero.
 9. **No workout submission:** Complete a set and immediately clear the workout. The workout screen is empty but the workout and set remain persisted, and the set remains in exercise history.
 10. **Optional routine updates:** Change the exercise order in a workout. Finish without saving the routine and verify the next workout uses the original template. Repeat and choose to update the routine, then verify the next workout uses the new exercise order.
 11. **Quick-add ordering:** Recently quick-added exercises move to the top of the full searchable library. Never-added exercises remain selectable.

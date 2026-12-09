@@ -106,7 +106,7 @@ describe("workout journal", () => {
     append(s, partner, true, 22);
     expect(supersetRounds(s, occurrences(s.data, next)).last).toBe(3);
   });
-  it("moves a superset together and keeps each occurrence's standalone timer preference", () => {
+  it("moves a superset together and starts rest after either exercise once ungrouped", () => {
     const { s, exercise } = fixture();
     exercise.rest_seconds = 30;
     const workout = start(s, null, 10);
@@ -141,7 +141,7 @@ describe("workout journal", () => {
     expect(s.local.timer?.end).toBe(31000);
     applySupersetEdit(rows, pair, null, unexpectedAddition);
     log(first, 2, 3000);
-    expect(s.local.timer?.end).toBe(31000);
+    expect(s.local.timer?.end).toBe(33000);
     log(second, 2, 4000);
     expect(s.local.timer?.end).toBe(34000);
     expect(sets(s.data, first)).toHaveLength(2);
@@ -177,36 +177,28 @@ describe("workout journal", () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0].map((row) => row.superset_rest)).toEqual([null, true]);
   });
-  it("logs timer-ignored sets without changing an idle, running, or ended timer", () => {
+  it("logs omitted and cleared weights as zero and rejects an invalid weight", () => {
     const { s, exercise } = fixture();
     start(s, null, 1);
-    const ignored = append(s, exercise, true, 2);
-    const timed = append(s, exercise, true, 3, { ignoreRestTimer: false });
-    const log = (occ: string, n: number, at: number, manual: boolean) => {
-      s.local.sections[occ].rows[n] = {
-        weight: "25",
-        amount: "10",
-        unit: "lb",
-      };
-      complete(s, occ, n, manual, at);
-    };
-    log(ignored, 1, 1000, true);
-    expect(s.local.timer).toBeNull();
-    log(timed, 1, 2000, false);
-    const timer = {
-      set: sets(s.data, timed)[0].id,
-      end: 92000,
-      alerted: false,
-    };
-    expect(s.local.timer).toEqual(timer);
-    log(ignored, 2, 3000, false);
-    expect(s.local.timer).toEqual(timer);
-    undo(s, sets(s.data, ignored)[0].id);
-    expect(s.local.timer).toEqual(timer);
-    s.local.timer = { ...timer, alerted: true };
-    log(ignored, 3, 93000, true);
-    expect(s.local.timer).toEqual({ ...timer, alerted: true });
-    expect(sets(s.data, ignored).map((r) => r.set_number)).toEqual([2, 3]);
+    const occ = append(s, exercise, true, 2);
+    const rows = s.local.sections[occ].rows;
+    rows[1].amount = "8";
+    complete(s, occ, 1, true, 1000);
+    expect(sets(s.data, occ)[0]).toMatchObject({ weight_kg: 0, amount: 8 });
+    expect(s.local.timer?.end).toBe(91000);
+
+    rows[2] = { weight: "25", amount: "6", unit: "lb" };
+    complete(s, occ, 2, false, 2000);
+    addSetRow(s, occ);
+    rows[3].weight = "-1";
+    rows[3].amount = "7";
+    expect(() => complete(s, occ, 3, true, 3000)).toThrow(/weight/);
+    complete(s, occ, 3, false, 3000);
+    expect(sets(s.data, occ)).toHaveLength(2);
+    rows[3].weight = "";
+    complete(s, occ, 3, false, 4000);
+    expect(sets(s.data, occ)[2]).toMatchObject({ weight_kg: 0, amount: 7 });
+    expect(s.local.timer?.end).toBe(94000);
   });
   it("copies the preceding row's weight in the current unit when adding a set", () => {
     const { s, exercise } = fixture();
@@ -214,7 +206,7 @@ describe("workout journal", () => {
     const occ = append(s, exercise, true, 11);
     const rows = s.local.sections[occ].rows;
     addSetRow(s, occ);
-    expect(rows[2].weight).toBe("");
+    expect(rows[2].weight).toBeUndefined();
 
     rows[2].weight = "72.5";
     addSetRow(s, occ);
@@ -306,7 +298,6 @@ describe("workout journal", () => {
     start(s, null, 5);
     const a = append(s, e, false, 7),
       row = s.local.sections[a].rows[1];
-    row.weight = "0";
     row.amount = "1.5";
     expect(() => complete(s, a, 1, true, 10)).toThrow();
     row.amount = "45";
@@ -335,15 +326,10 @@ describe("workout journal", () => {
         default_sets: n,
         superset_id: null,
         superset_rest: null,
-        ignore_rest_timer: n === 2,
         rank: n,
       };
     }
     const w = start(s, r, 10);
-    expect(occurrences(s.data, w).map((o) => o.ignore_rest_timer)).toEqual([
-      false,
-      true,
-    ]);
     expect(
       occurrences(s.data, w).map((o) =>
         Object.keys(s.local.sections[o.id].rows),
@@ -389,7 +375,6 @@ describe("workout journal", () => {
         default_sets: count,
         superset_id: null,
         superset_rest: null,
-        ignore_rest_timer: i === 2,
       };
       return id;
     });
@@ -407,12 +392,6 @@ describe("workout journal", () => {
       template[0],
     ]);
     expect(updated.map((e) => e.default_sets)).toEqual([null, 2, null, null]);
-    expect(updated.map((e) => e.ignore_rest_timer)).toEqual([
-      true,
-      false,
-      false,
-      true,
-    ]);
     expect(s.data.routine_entries[template[3]]).toBeUndefined();
     saveWorkoutRoutine(s, workoutId, choice);
     expect(entries(s.data, routineId)).toEqual(updated);
@@ -430,7 +409,6 @@ describe("workout journal", () => {
       default_sets: 1,
       superset_id: null,
       superset_rest: null,
-      ignore_rest_timer: null,
     };
     const workoutId = start(s, null, 1);
     s.data.workouts[workoutId].routine_id = routineId;
@@ -458,7 +436,6 @@ describe("workout journal", () => {
         default_sets: null,
         superset_id: null,
         superset_rest: null,
-        ignore_rest_timer: false,
       },
     ]);
     expect(sets(s.data, occ)[0]).toMatchObject({ set_number: 3, amount: 8 });
@@ -552,7 +529,6 @@ it("preserves workouts started offline when the routine is deleted on another de
     default_sets: null,
     superset_id: null,
     superset_rest: null,
-    ignore_rest_timer: false,
   };
   const base = structuredClone(s.data);
   const remote = structuredClone(base);

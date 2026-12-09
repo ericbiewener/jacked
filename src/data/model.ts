@@ -45,10 +45,12 @@ export type Page =
   | "Saved workouts"
   | "Settings";
 export interface Draft {
-  weight: string;
+  // An untouched field follows the suggested weight. Clearing it means zero.
+  weight?: string;
   // Fallback for an added row when its source weight is no longer available.
   copiedWeightKg?: number;
   amount: string;
+  stopwatchStartedAt?: number;
   unit: Unit;
   previous?: Pick<SetRecord, "weight_kg" | "amount">;
 }
@@ -201,7 +203,6 @@ export function section(
   for (let n = 1; n <= count; n++) {
     const prior = history.find((r) => r.set_number === n);
     rows[n] = {
-      weight: "",
       amount: "",
       unit: prefs(s).unit,
       ...(prior
@@ -256,10 +257,7 @@ export function append(
   e: Exercise,
   quick: boolean,
   now: number,
-  {
-    id = ids(),
-    ignoreRestTimer = quick,
-  }: { id?: string; ignoreRestTimer?: boolean } = {},
+  id: string = ids(),
 ) {
   if (!s.local.active || e.archived)
     throw Error("Choose an available exercise during a workout.");
@@ -268,7 +266,6 @@ export function append(
     id,
     workout_id: s.local.active,
     exercise_id: e.id,
-    ignore_rest_timer: ignoreRestTimer,
     superset_id: null,
     superset_rest: null,
     rank: (order.at(-1)?.rank ?? 0) + 1,
@@ -298,10 +295,13 @@ export function start(s: SessionData, routine: string | null, now: number) {
   };
   resume(s, id, now);
   for (const entry of routine ? routineBlocks(s.data, routine).flat() : []) {
-    const occ = append(s, s.data.exercises[entry.exercise_id], false, now, {
-      id: v5(entry.id, id),
-      ignoreRestTimer: entry.ignore_rest_timer ?? false,
-    });
+    const occ = append(
+      s,
+      s.data.exercises[entry.exercise_id],
+      false,
+      now,
+      v5(entry.id, id),
+    );
     s.data.occurrences[occ].superset_id = entry.superset_id ?? null;
     s.data.occurrences[occ].superset_rest = entry.superset_rest ?? null;
   }
@@ -323,7 +323,8 @@ export function suggestedWeightKg(
     }
     const draft = view.rows[prior];
     if (!draft) continue;
-    if (validWeight(draft.weight))
+    if (draft.weight !== undefined && !draft.weight.trim()) return 0;
+    if (draft.weight && validWeight(draft.weight))
       return kilograms(Number(draft.weight), draft.unit);
     copied ??= draft.copiedWeightKg;
   }
@@ -334,8 +335,16 @@ export function suggestedWeightKg(
     row.previous?.weight_kg
   );
 }
-function draftWeightKg(s: SessionData, occ: string, n: number, row: Draft) {
-  if (!row.weight.trim()) return suggestedWeightKg(s, occ, n, row);
+function draftWeightKg(
+  s: SessionData,
+  occ: string,
+  n: number,
+  row: Draft,
+  fallback?: number,
+) {
+  if (row.weight === undefined)
+    return suggestedWeightKg(s, occ, n, row) ?? fallback;
+  if (!row.weight.trim()) return 0;
   if (validWeight(row.weight)) return kilograms(Number(row.weight), row.unit);
 }
 export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
@@ -354,7 +363,6 @@ export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
   const unit = prefs(s).unit;
   const n = setNumber ?? lastNumber + 1;
   view.rows[n] = {
-    weight: "",
     copiedWeightKg: weightKg,
     unit,
     amount: "",
@@ -397,16 +405,14 @@ export function prepareCompletion(
   if (
     !o ||
     o.workout_id !== s.local.active ||
+    !view ||
     !row ||
+    view.rows[n]?.stopwatchStartedAt != null ||
     s.data.completed_sets[id]
   )
     return;
-  if (
-    !manual &&
-    ((!row.weight.trim() && row.copiedWeightKg == null) || !row.amount.trim())
-  )
-    return;
-  const weight = draftWeightKg(s, occ, n, row);
+  if (!manual && !row.amount.trim()) return;
+  const weight = draftWeightKg(s, occ, n, row, 0);
   const amount = row.amount.trim()
     ? whole(row.amount)
       ? Number(row.amount)
@@ -437,8 +443,7 @@ export function prepareCompletion(
         (member) => member.superset_id === o.superset_id,
       )
     : [];
-  const startRest =
-    group.length > 1 ? restMember(group)?.id === occ : !o.ignore_rest_timer;
+  const startRest = group.length < 2 || restMember(group)?.id === occ;
   return {
     record,
     deadline: startRest ? now + seconds * 1000 : null,
@@ -493,7 +498,7 @@ export function move<T extends { rank: number; id: string }>(
 export function convertDrafts(s: SessionData, unit: Unit) {
   for (const v of Object.values(s.local.sections))
     for (const row of Object.values(v.rows)) {
-      if (row.unit !== unit && validWeight(row.weight))
+      if (row.unit !== unit && row.weight && validWeight(row.weight))
         row.weight = displayWeight(
           kilograms(Number(row.weight), row.unit),
           unit,

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { Snapshot } from "../src/data/store";
 
 async function stallNextJournalWrite(page: Page) {
   // Keep the native transaction pending between the read and the journal mutation.
@@ -21,6 +22,61 @@ async function stallNextJournalWrite(page: Page) {
     };
   });
 }
+
+test("an older workout draft keeps its suggested load and starts rest on completion", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
+  const card = page.locator(".exercise-card").first();
+  await expect(card.getByLabel("Set 1 weight in lb")).toHaveValue("100");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("jacked-training-v1");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("journals", "readwrite");
+          const owner = sessionStorage.getItem("jacked.demo");
+          if (!owner) throw Error("Missing demo account.");
+          const journals = tx.objectStore("journals");
+          const get = journals.get(owner);
+          get.onsuccess = () => {
+            const s = get.result as Snapshot;
+            delete s.cacheVersion;
+            const [occ] = Object.keys(s.local.sections);
+            s.local.sections[occ].rows[1].weight = "";
+            Object.assign(s.data.occurrences[occ], { ignore_rest_timer: true });
+            s.conflicts.push({
+              table: "occurrences",
+              id: occ,
+              field: "ignore_rest_timer",
+              mine: true,
+              theirs: false,
+            });
+            journals.put(s, owner);
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  await expect(card.getByLabel("Set 1 weight in lb")).toHaveValue("100");
+  await expect(
+    page.getByText("Resolve conflicting changes in Settings."),
+  ).toHaveCount(0);
+  await card.getByLabel("Complete set 1").click();
+  await expect(card.locator(".logged .record-value")).toHaveText(["100", "10"]);
+  await expect(page.getByLabel("Rest timer")).toBeVisible();
+});
 
 test("a suspended tab releases an unfinished journal save and resumes it once", async ({
   page,

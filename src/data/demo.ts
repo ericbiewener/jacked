@@ -32,7 +32,6 @@ export function seedDemo(s: SessionData) {
         default_sets: null,
         superset_id: null,
         superset_rest: null,
-        ignore_rest_timer: false,
       };
     });
     return id;

@@ -981,6 +981,19 @@ strong {
   font-weight: 500;
   color: #b5adb9;
 }
+.set-stopwatch {
+  grid-column: 2 / -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--teal);
+  font-weight: 650;
+}
+.round-member .set-stopwatch {
+  grid-column: 1 / -1;
+}
 .complete {
   display: inline-grid;
   place-items: center;
@@ -1158,19 +1171,7 @@ form label,
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.timer-choice {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-height: 44px;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-.editor-entry .timer-choice {
-  grid-column: 1 / -1;
-}
-.routine-choice input,
-.timer-choice input {
+.routine-choice input {
   flex: none;
   width: 20px;
   height: 20px;
