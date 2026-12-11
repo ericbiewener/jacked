@@ -15,13 +15,19 @@ import { ExerciseDetail, ExerciseEditor, Library } from "./components/Library";
 import { RoutineEditor, Routines } from "./components/Routines";
 import { Settings } from "./components/Settings";
 import { StartupScreen } from "./components/StartupScreen";
+import { Stopwatch } from "./components/Stopwatch";
 import { Context, Modal } from "./components/shared";
 import { Saved, TimerBar, WorkoutView } from "./components/Workout";
 import { WorkoutSchedule } from "./components/WorkoutSchedule";
 import { useWorkoutActions } from "./components/workout-actions";
 import type { Page } from "./data/model";
 import { JournalStore, type Snapshot } from "./data/store";
-import { notificationPermission, unlockAudio, useDevice } from "./device";
+import {
+  type DevicePermissions,
+  devicePermissions,
+  unlockAudio,
+  useDevice,
+} from "./device";
 
 const tabs = [
   { name: "Workout", short: "Workout", icon: Dumbbell },
@@ -99,7 +105,7 @@ export default function Journal({
     [now, setNow] = useState(Date.now),
     [notice, error] = useState(""),
     [detail, setDetail] = useState<string | null>(null),
-    [perm, setPerm] = useState("checking");
+    [perm, setPerm] = useState<DevicePermissions>({ display: "checking" });
   const [question, setQuestion] = useState<{
     title: string;
     description: string;
@@ -154,9 +160,9 @@ export default function Journal({
     const unsub = store.listen(refresh);
     open();
     const refreshPermission = () => {
-      void notificationPermission()
+      void devicePermissions()
         .then(setPerm)
-        .catch(() => setPerm("unavailable"));
+        .catch(() => setPerm({ display: "unavailable" }));
     };
     refreshPermission();
     const retry = () => {
@@ -197,7 +203,7 @@ export default function Journal({
     };
   }, [store, nav, open, openRequestedWorkout]);
   const s = store.snapshot;
-  useDevice(s, store, now, perm);
+  useDevice(s, store, now, perm.display);
   if (!s)
     return (
       <StartupScreen
@@ -280,10 +286,11 @@ export default function Journal({
             <Saved />
           ) : (
             <Settings
-              permission={perm}
+              permission={perm.display}
+              exactAlarms={perm.exactAlarms}
               requestPermission={async () => {
                 try {
-                  setPerm(await notificationPermission(true));
+                  setPerm(await devicePermissions(true));
                 } catch (e) {
                   error((e as Error).message);
                 }
@@ -306,6 +313,7 @@ export default function Journal({
           ))}
         </nav>
         <TimerBar />
+        <Stopwatch />
         {detail && (
           <ExerciseDetail id={detail} onClose={() => setDetail(null)} />
         )}

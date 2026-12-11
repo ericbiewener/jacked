@@ -104,11 +104,23 @@ test("a timed set keeps its stopwatch offline and fills editable seconds when st
   await plank
     .getByRole("button", { name: "Start stopwatch for set 1" })
     .click();
-  await expect(plank.getByLabel("Complete set 1")).toBeDisabled();
+  const stopwatch = page.getByRole("dialog", { name: "Weighted plank" });
+  const elapsed = stopwatch.getByRole("timer", {
+    name: "Stopwatch elapsed time",
+  });
+  await expect(stopwatch.getByText("Set 1", { exact: true })).toBeVisible();
+  await expect(elapsed).toHaveText("0:00");
+  const viewport = page.viewportSize();
+  expect(await stopwatch.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
+  await expect(
+    page.getByRole("navigation", { name: "Mobile navigation" }),
+  ).toHaveCount(0);
   await page.clock.setFixedTime(new Date(start.getTime() + 42000));
+  await expect(elapsed).toHaveText("0:42");
   await page.reload();
-  await expect(seconds).toHaveValue("42");
-  await plank.getByRole("button", { name: "Stop stopwatch for set 1" }).click();
+  await expect(elapsed).toHaveText("0:42");
+  await stopwatch.getByRole("button", { name: "Stop stopwatch" }).click();
+  await expect(stopwatch).toHaveCount(0);
   await expect(seconds).toBeEditable();
   await expect(seconds).toHaveValue("42");
   await expect(plank.getByLabel("Set 2 seconds")).toHaveValue("");

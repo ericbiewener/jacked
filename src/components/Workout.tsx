@@ -8,7 +8,6 @@ import {
   Link2,
   Play,
   Plus,
-  Square,
   Timer,
   Trash2,
 } from "lucide-react";
@@ -112,14 +111,12 @@ function DraftRow({
   tracking: "timed" | "reps";
   inRound: boolean;
 }) {
-  const { s, run, store, error, now } = useUI(),
+  const { s, run, store, error } = useUI(),
     unit = prefs(s).unit,
     suggestedWeight = suggestedWeightKg(s, o.id, n, draft),
     suggested =
       suggestedWeight == null ? "" : displayWeight(suggestedWeight, unit),
-    startedAt = draft.stopwatchStartedAt,
-    stopwatchLabel =
-      startedAt === undefined ? "Start stopwatch" : "Stop stopwatch";
+    startedAt = draft.stopwatchStartedAt;
   const weightInput = useRef<HTMLInputElement>(null),
     amountInput = useRef<HTMLInputElement>(null),
     completeButton = useRef<HTMLButtonElement>(null);
@@ -139,15 +136,10 @@ function DraftRow({
         edit(view.rows[n]);
       }
     }, false);
-  function toggleStopwatch() {
+  function startStopwatch() {
     const at = Date.now();
     editDraft((row) => {
-      if (row.stopwatchStartedAt !== startedAt) return;
-      if (startedAt === undefined) row.stopwatchStartedAt = at;
-      else {
-        row.amount = String(Math.max(1, Math.floor((at - startedAt) / 1000)));
-        delete row.stopwatchStartedAt;
-      }
+      row.stopwatchStartedAt ??= at;
     });
   }
   const commit = (manual: boolean) => {
@@ -205,9 +197,7 @@ function DraftRow({
         onBlur={commitOnBlur}
         onFocus={(e) => e.currentTarget.select()}
         disabled={startedAt !== undefined}
-        {...(startedAt === undefined
-          ? { defaultValue: draft.amount }
-          : { value: Math.max(0, Math.floor((now - startedAt) / 1000)) })}
+        defaultValue={draft.amount}
         placeholder={draft.previous ? String(draft.previous.amount) : "—"}
         onChange={(e) => {
           const amount = e.currentTarget.value;
@@ -248,12 +238,12 @@ function DraftRow({
         <button
           type="button"
           className="set-stopwatch"
-          aria-label={`${stopwatchLabel} for set ${n}`}
+          aria-label={`Start stopwatch for set ${n}`}
+          aria-haspopup="dialog"
           onPointerDown={(e) => e.currentTarget.focus()}
-          onClick={toggleStopwatch}
+          onClick={startStopwatch}
         >
-          {startedAt === undefined ? <Timer size={16} /> : <Square size={16} />}
-          {stopwatchLabel}
+          <Timer size={16} /> Start stopwatch
         </button>
       )}
     </div>

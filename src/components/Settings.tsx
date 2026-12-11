@@ -4,16 +4,18 @@ import { useMemo, useState } from "react";
 import { type Conflict, diff, resolve } from "../data/merge";
 import { changeUnit, prefs, type Unit, whole } from "../data/model";
 import { scheduleDayLabel } from "../data/schedule";
-import { androidApp } from "../native";
+import { androidApp, workoutNotification } from "../native";
 import { dateLabel, useUI } from "./shared";
 export function Settings({
   permission,
+  exactAlarms,
   requestPermission,
 }: {
   permission: string;
+  exactAlarms?: boolean;
   requestPermission: () => void;
 }) {
-  const { s, store, run, demo, signOut } = useUI(),
+  const { s, store, run, demo, signOut, error } = useUI(),
     p = prefs(s),
     [restField, setRestField] = useState<{
       draft: string | null;
@@ -250,6 +252,35 @@ export function Settings({
           </Switch.Root>
         </div>
       </section>
+      {androidApp && (
+        <section className="panel">
+          <h2>Rest timer sound</h2>
+          <p>
+            {exactAlarms
+              ? "Rest timers can sound on time while your phone is locked. Use your phone’s alarm volume to adjust the chime."
+              : "Allow alarms & reminders so your rest chime can sound on time while your phone is locked."}
+          </p>
+          {exactAlarms === false && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                void workoutNotification
+                  .openAlarmSettings()
+                  .catch((e: Error) => error(e.message))
+              }
+            >
+              Allow alarms &amp; reminders
+            </button>
+          )}
+          {exactAlarms === undefined && (
+            <small>
+              Alarm access ·{" "}
+              {permission === "checking" ? "Checking…" : "Unavailable"}
+            </small>
+          )}
+        </section>
+      )}
       <section className="panel">
         <h2>Workout notifications</h2>
         <p>

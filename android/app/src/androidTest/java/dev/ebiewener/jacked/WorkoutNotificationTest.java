@@ -3,6 +3,7 @@ package dev.ebiewener.jacked;
 import static org.junit.Assert.*;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
@@ -19,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -85,6 +87,42 @@ public class WorkoutNotificationTest {
     }
 
     @Test
+    public void exactAlarmDeliversExpiryWithoutWebView() {
+        Assume.assumeTrue(WorkoutNotification.canScheduleExactAlarms(context));
+        long end = System.currentTimeMillis() + 6000;
+        try {
+            assertFalse(WorkoutNotification.update(context, true, end));
+            AlarmManager.AlarmClockInfo next = context.getSystemService(AlarmManager.class).getNextAlarmClock();
+            assertNotNull(next);
+            assertEquals(end, next.getTriggerTime());
+            long limit = SystemClock.elapsedRealtime() + 10000;
+            while (context.getSharedPreferences("workout", Context.MODE_PRIVATE).getLong("alertedEnd", 0) != end
+                && SystemClock.elapsedRealtime() < limit) {
+                SystemClock.sleep(50);
+            }
+            assertEquals(end, context.getSharedPreferences("workout", Context.MODE_PRIVATE).getLong("alertedEnd", 0));
+            assertFalse(WorkoutNotification.update(context, true, end));
+        } finally {
+            WorkoutNotification.update(context, false, 0);
+        }
+    }
+
+    @Test
+    public void foregroundExpiryAndBroadcastClaimOnlyOneChime() {
+        long end = System.currentTimeMillis() - 1;
+        try {
+            assertFalse(WorkoutNotification.update(context, true, end + 60000));
+            // Shortening the current rest to zero must still deliver its chime.
+            assertTrue(WorkoutNotification.update(context, true, end));
+            new WorkoutNotification().onReceive(context, new Intent().putExtra("end", end));
+            assertFalse(WorkoutNotification.update(context, true, 0));
+            assertFalse(WorkoutNotification.update(context, true, end));
+        } finally {
+            WorkoutNotification.update(context, false, 0);
+        }
+    }
+
+    @Test
     public void replacementSkipAndFinishInvalidatePendingExpiry() {
         if (Build.VERSION.SDK_INT >= 33) {
             InstrumentationRegistry.getInstrumentation().getUiAutomation()
@@ -93,18 +131,18 @@ public class WorkoutNotificationTest {
         long first = System.currentTimeMillis() + 60000;
         long second = first + 15000;
         try {
-            WorkoutNotification.update(context, "Upper body", first);
+            WorkoutNotification.update(context, true, first);
             Notification rest = awaitNotification(first);
             assertTrue(rest.getTimeoutAfter() > 0 && rest.getTimeoutAfter() <= 60000);
             assertNotNull(rest.contentIntent);
             assertRestPresentation(rest, first);
 
-            WorkoutNotification.update(context, "Upper body", second);
-            Intent stale = new Intent().putExtra("end", first).putExtra("title", "Old workout");
+            WorkoutNotification.update(context, true, second);
+            Intent stale = new Intent().putExtra("end", first);
             new WorkoutNotification().onReceive(context, stale);
             assertRestPresentation(awaitNotification(second), second);
 
-            WorkoutNotification.update(context, "Upper body", 0);
+            WorkoutNotification.update(context, true, 0);
             Notification active = awaitNotification(0);
             assertNull(active.extras.getCharSequence(Notification.EXTRA_TEXT));
             assertNull(active.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
@@ -119,9 +157,9 @@ public class WorkoutNotificationTest {
                 assertFalse(NotificationCompat.isRequestPromotedOngoing(active));
             }
         } finally {
-            WorkoutNotification.update(context, null, 0);
+            WorkoutNotification.update(context, false, 0);
         }
-        new WorkoutNotification().onReceive(context, new Intent().putExtra("end", second).putExtra("title", "Upper body"));
+        new WorkoutNotification().onReceive(context, new Intent().putExtra("end", second));
         long limit = SystemClock.elapsedRealtime() + 5000;
         while (manager.getActiveNotifications().length > 0 && SystemClock.elapsedRealtime() < limit) {
             SystemClock.sleep(50);

@@ -1,7 +1,11 @@
 package dev.ebiewener.jacked;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -26,6 +30,7 @@ public class WorkoutNotificationPlugin extends Plugin {
         }
         JSObject result = new JSObject();
         result.put("display", state.toString());
+        result.put("exactAlarms", WorkoutNotification.canScheduleExactAlarms(getContext()));
         call.resolve(result);
     }
 
@@ -40,10 +45,27 @@ public class WorkoutNotificationPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openAlarmSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 31 && !WorkoutNotification.canScheduleExactAlarms(getContext())) {
+            Intent settings = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.fromParts("package", getContext().getPackageName(), null));
+            try {
+                getActivity().startActivity(settings);
+            } catch (ActivityNotFoundException error) {
+                call.reject("Open Android Settings → Special app access → Alarms & reminders to enable rest alarms.");
+                return;
+            }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void sync(PluginCall call) {
         // Serialize WebView changes with expiry broadcasts, which run on the main thread.
         getActivity().runOnUiThread(() -> {
-            WorkoutNotification.update(getContext(), call.getString("title"), call.getLong("end", 0L));
+            if (WorkoutNotification.update(getContext(), call.getBoolean("active", false), call.getLong("end", 0L))) {
+                RestChime.play(getContext(), null);
+            }
             call.resolve();
         });
     }

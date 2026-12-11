@@ -21,6 +21,8 @@ For a local backend, put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 The Capacitor app bundles the journal for offline use and shows a live rest countdown in the Android notification shade. On Android 16 and later, Jacked also requests a status-bar countdown during rests. Enable **Settings → Workout notifications** in Jacked, then complete a set with rest enabled. The status-bar timer follows the phone’s Live Updates setting for Jacked.
 
+For an on-time chime with the screen locked, open **Settings → Rest timer sound** in Jacked and allow **Alarms & reminders** if prompted. The chime uses the phone’s alarm volume and works with workout notifications turned off. If alarm access is off, Android can delay background chimes.
+
 To build and install the debug APK on a connected device, use JDK 21 or newer and the Android SDK with platform 37.0 and build tools 36.0.0.
 
 ```sh

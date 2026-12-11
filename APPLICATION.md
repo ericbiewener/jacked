@@ -190,7 +190,7 @@ A set can be completed in either of two ways:
 1. **Tap the completion checkbox/button.** Accept the explicitly entered value for each field where provided, otherwise accept its displayed default. If both effective values are valid, mark the set completed and record it.
 2. **Commit an entered rep count or duration.** Press Enter or leave the row after entering a positive whole number. Record the displayed weight, using zero if the field is empty. Moving between inputs in the row allows both values to be edited before completion.
 
-Each unfinished timed set also has a **Start stopwatch** button. While it runs, the seconds field shows elapsed time. **Stop stopwatch** fills the field with whole seconds, with a minimum of one. The duration stays editable until the set is completed. The running stopwatch and its result survive navigation and reloads on the same device.
+Each unfinished timed set also has a **Start stopwatch** button. Starting it opens a fullscreen stopwatch with the exercise name, set number, and elapsed time. **Stop stopwatch** returns to the workout and fills the seconds field with whole seconds, with a minimum of one. The duration stays editable until the set is completed. The running stopwatch and its result survive navigation and reloads on the same device.
 
 A historical placeholder alone never triggers automatic completion. Show a validation error when the user taps completion with invalid values or a missing rep count or duration.
 

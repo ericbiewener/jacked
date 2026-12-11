@@ -140,7 +140,14 @@ test("creates a routine superset with a timed library partner, disables rest and
   await plank
     .getByRole("button", { name: "Start stopwatch for set 1" })
     .click();
-  await plank.getByRole("button", { name: "Stop stopwatch for set 1" }).click();
+  const stopwatch = page.getByRole("dialog", { name: "Weighted plank" });
+  await expect(
+    stopwatch.getByRole("button", { name: "Stop stopwatch" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(
+    plank.getByRole("button", { name: "Start stopwatch for set 1" }),
+  ).toBeFocused();
   await expect(plank.getByLabel("Set 1 seconds")).toHaveValue("1");
   await plank.getByLabel("Set 1 seconds").fill("20");
   await plank.getByLabel("Complete set 1").click();

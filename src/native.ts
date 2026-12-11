@@ -7,9 +7,10 @@ import {
 export const androidApp = Capacitor.getPlatform() === "android";
 export const authCallback = "dev.ebiewener.jacked://auth/callback";
 
-type DisplayPermission = { display: PermissionState };
+type WorkoutPermissions = { display: PermissionState; exactAlarms: boolean };
 export const workoutNotification = registerPlugin<{
-  checkPermissions(): Promise<DisplayPermission>;
-  requestPermissions(): Promise<DisplayPermission>;
-  sync(options: { title?: string; end?: number }): Promise<void>;
+  checkPermissions(): Promise<WorkoutPermissions>;
+  requestPermissions(): Promise<WorkoutPermissions>;
+  openAlarmSettings(): Promise<void>;
+  sync(options: { active: boolean; end?: number }): Promise<void>;
 }>("WorkoutNotification");

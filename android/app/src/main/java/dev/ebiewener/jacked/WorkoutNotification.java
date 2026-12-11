@@ -31,44 +31,78 @@ public class WorkoutNotification extends BroadcastReceiver {
         return manager.areNotificationsEnabled() && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
     }
 
-    static void update(Context context, String title, long end) {
-        NotificationManager notifications = context.getSystemService(NotificationManager.class);
+    static boolean canScheduleExactAlarms(Context context) {
+        return Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager.class).canScheduleExactAlarms();
+    }
+
+    // Both the WebView and the alarm receiver can observe expiry. Only the first plays the chime.
+    static boolean update(Context context, boolean active, long end) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         SharedPreferences state = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE);
         Intent expiry = new Intent(context, WorkoutNotification.class);
-        PendingIntent previous = PendingIntent.getBroadcast(context, 0, expiry,
-            PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
-        if (previous != null) {
-            alarms.cancel(previous);
-            previous.cancel();
-        }
         long remaining = end - System.currentTimeMillis();
-        if (title == null || !isEnabled(context)) {
-            state.edit().remove("end").apply();
+        boolean resting = active && remaining > 0;
+        boolean chime = active && end > 0 && !resting && state.getLong("alertedEnd", 0) != end;
+        SharedPreferences.Editor change = state.edit().putLong("end", resting ? end : 0);
+        if (chime) change.putLong("alertedEnd", end);
+        change.apply();
+
+        if (resting) {
+            // Cancel the old token as well, so an already queued broadcast retains its own deadline.
+            PendingIntent alarm = PendingIntent.getBroadcast(context, 0, expiry.putExtra("end", end),
+                PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            scheduleAlarm(context, alarms, end, alarm);
+        } else {
+            PendingIntent previous = PendingIntent.getBroadcast(context, 0, expiry,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (previous != null) {
+                alarms.cancel(previous);
+                previous.cancel();
+            }
+        }
+        showNotification(context, active, resting ? end : 0, remaining);
+        return chime;
+    }
+
+    private static PendingIntent openWorkout(Context context) {
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse("dev.ebiewener.jacked://workout"), context, MainActivity.class);
+        return PendingIntent.getActivity(context, 0, open, INTENT_FLAGS);
+    }
+
+    private static void scheduleAlarm(Context context, AlarmManager alarms, long end, PendingIntent alarm) {
+        if (canScheduleExactAlarms(context)) {
+            try {
+                // Alarm clocks can wake the device for successive short rests even in Doze.
+                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(end, openWorkout(context)), alarm);
+                return;
+            } catch (SecurityException revoked) {
+                // Access may change between the check and scheduling.
+            }
+        }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm);
+    }
+
+    private static void showNotification(Context context, boolean active, long end, long remaining) {
+        NotificationManager notifications = context.getSystemService(NotificationManager.class);
+        if (!active || !isEnabled(context)) {
             notifications.cancel(REST_ID);
             notifications.cancel(WORKOUT_ID);
             return;
         }
-        boolean resting = remaining > 0;
-        state.edit().putLong("end", resting ? end : 0).apply();
+        boolean resting = end > 0;
 
         notifications.createNotificationChannels(Arrays.asList(
             new NotificationChannel(CHANNEL, "Workout timer", NotificationManager.IMPORTANCE_LOW),
             new NotificationChannel(STATUS_CHANNEL, "Workout status", NotificationManager.IMPORTANCE_MIN)
         ));
-        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse("dev.ebiewener.jacked://workout"), context, MainActivity.class);
-        PendingIntent tap = PendingIntent.getActivity(context, 0, open, INTENT_FLAGS);
         Notification.Builder builder = new Notification.Builder(context, resting ? CHANNEL : STATUS_CHANNEL)
             .setSmallIcon(R.drawable.ic_workout)
-            .setContentIntent(tap)
+            .setContentIntent(openWorkout(context))
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setOngoing(true);
         if (resting) {
             showRest(context, builder, end, remaining);
-            expiry.putExtra("end", end).putExtra("title", title);
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC, end,
-                PendingIntent.getBroadcast(context, 0, expiry, INTENT_FLAGS));
         } else {
             builder.setContentTitle(context.getString(R.string.workout_active));
         }
@@ -103,10 +137,15 @@ public class WorkoutNotification extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        long end = intent.getLongExtra("end", 0);
-        // A skip, finish, or replacement may have overtaken a queued broadcast.
-        if (end > 0 && end == context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE).getLong("end", 0)) {
-            update(context, intent.getStringExtra("title"), 0);
+        long end = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE).getLong("end", 0);
+        if (end <= 0) return;
+        if (AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(intent.getAction())) {
+            if (!canScheduleExactAlarms(context)) return;
+        } else if (end != intent.getLongExtra("end", 0)) {
+            return; // A skip, finish, or replacement overtook this broadcast.
+        }
+        if (update(context, true, end)) {
+            RestChime.play(context, goAsync());
         }
     }
 }

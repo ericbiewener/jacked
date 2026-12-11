@@ -994,6 +994,57 @@ strong {
 .round-member .set-stopwatch {
   grid-column: 1 / -1;
 }
+.stopwatch-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  gap: 1rem;
+  padding: max(2rem, env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right))
+    max(2rem, calc(1rem + env(safe-area-inset-bottom)))
+    max(1rem, env(safe-area-inset-left));
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 0, #263736, transparent 65%), var(--ink);
+}
+.stopwatch-screen header {
+  max-width: 42rem;
+  overflow-wrap: anywhere;
+}
+.stopwatch-screen header p {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+  color: var(--teal);
+  font-weight: 650;
+}
+.stopwatch-screen h2 {
+  font-size: clamp(1.5rem, 5vw, 2.5rem);
+  line-height: 1.15;
+}
+.stopwatch-time {
+  align-self: center;
+  font-size: min(30vw, 28dvh, 13rem);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.stopwatch-time[data-hours] {
+  font-size: min(17vw, 28dvh, 10rem);
+}
+.stopwatch-stop {
+  width: min(100%, 20rem);
+  min-height: 60px;
+  font-size: 1.1rem;
+}
 .complete {
   display: inline-grid;
   place-items: center;

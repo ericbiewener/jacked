@@ -5,6 +5,7 @@ import { androidApp, workoutNotification } from "./native";
 
 let audio: AudioContext | undefined;
 export function unlockAudio() {
+  if (androidApp) return;
   try {
     audio ??= new AudioContext();
     if (audio.state !== "running") void audio.resume().catch(() => {});
@@ -29,22 +30,30 @@ function chime() {
   }
 }
 export async function dismissNotification() {
-  if (androidApp) return workoutNotification.sync({});
+  if (androidApp) return workoutNotification.sync({ active: false });
   if (!("serviceWorker" in navigator)) return;
   const r = await navigator.serviceWorker.getRegistration();
   for (const n of (await r?.getNotifications({ tag: "jacked-workout" })) ?? [])
     n.close();
 }
-export async function notificationPermission(request = false) {
+export type DevicePermissions = { display: string; exactAlarms?: boolean };
+export async function devicePermissions(
+  request = false,
+): Promise<DevicePermissions> {
   if (androidApp) {
-    const { display } = request
+    const { display, exactAlarms } = request
       ? await workoutNotification.requestPermissions()
       : await workoutNotification.checkPermissions();
-    return display.startsWith("prompt") ? "default" : display;
+    return {
+      display: display.startsWith("prompt") ? "default" : display,
+      exactAlarms,
+    };
   }
   if (request && "Notification" in window)
-    return Notification.requestPermission();
-  return "Notification" in window ? Notification.permission : "unsupported";
+    return { display: await Notification.requestPermission() };
+  return {
+    display: "Notification" in window ? Notification.permission : "unsupported",
+  };
 }
 export function useDevice(
   s: Snapshot | null,
@@ -89,7 +98,7 @@ export function useDevice(
         if (matches) fresh.local.timer = null;
       }, false)
       .then(() => {
-        if (shouldAlert) {
+        if (shouldAlert && !androidApp) {
           chime();
           navigator.vibrate?.([120, 80, 120]);
         }
@@ -98,21 +107,18 @@ export function useDevice(
   }, [now, timer, store]);
   const name = s && active ? s.data.workouts[active]?.name : "";
   const end = runningRestTimer(timer, now)?.end;
+  // A due deadline lets native code claim the chime if an inexact alarm is still pending.
+  // Skip and finish send no deadline, so they always cancel silently.
+  const expiredAndroidEnd =
+    androidApp && !end && !timer?.alerted ? timer?.end : undefined;
   const shouldSoundOnExpiry = useEffectEvent(
     () => !!timer && !timer.alerted && timer.end <= now,
   );
   useEffect(() => {
-    if (active === undefined || notifications === "checking") return;
+    if (active === undefined) return;
     if (androidApp) {
       void workoutNotification
-        .sync(
-          active
-            ? {
-                title: name || "Workout active",
-                end,
-              }
-            : {},
-        )
+        .sync({ active: !!active, end: end ?? expiredAndroidEnd })
         .catch(console.error);
       return;
     }
@@ -141,5 +147,5 @@ export function useDevice(
     return () => {
       live = false;
     };
-  }, [active, name, end, notifications]);
+  }, [active, name, end, expiredAndroidEnd, notifications]);
 }
