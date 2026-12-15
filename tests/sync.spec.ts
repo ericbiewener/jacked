@@ -222,6 +222,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
     });
     await detail.getByRole("button", { name: "Edit exercise" }).click();
     await first.page.getByLabel("Subtitle").fill("Neutral grip");
+    await first.page.getByRole("switch", { name: /Physical therapy/ }).click();
     await first.page.getByRole("button", { name: "Save exercise" }).click();
     await detail.getByRole("button", { name: "Close dialog" }).click();
     await first.page.getByLabel("Complete set 1").click();
@@ -307,6 +308,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
       Object.keys(local.data.intervals),
     );
     expect(remaining.exercises[e.id].subtitle).toBe("Neutral grip");
+    expect(remaining.exercises[e.id].pt_weekdays).toBe(0);
     const [routine] = Object.values(remaining.routines);
     expect(routine.name).toBe("Travel press");
     expect(Object.values(remaining.schedule_days)).toMatchObject([
@@ -367,6 +369,26 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await expect
       .poll(async () => sets(await read(), o).map((r) => r.amount))
       .toEqual([8, 7]);
+
+    await nav.getByRole("button", { name: "PT", exact: true }).click();
+    await expect(
+      first.page.getByText("1 set in Freestyle workout"),
+    ).toBeVisible();
+    await first.page.getByRole("button", { name: /^Test press/ }).click();
+    await first.page.getByLabel("Set 1 reps").fill("15");
+    await first.page.getByLabel("Complete set 1").click();
+    await expect(first.page.getByText("1 set in PT")).toBeVisible();
+    await expect
+      .poll(async () => Object.keys((await read()).completed_sets).length)
+      .toBe(3);
+    await second.page.reload();
+    await checkSynced(second.page);
+    await second.page.getByRole("button", { name: "PT", exact: true }).click();
+    await expect(second.page.getByText("1 set in PT")).toBeVisible();
+    await second.page.getByRole("button", { name: /^Test press/ }).click();
+    await expect(
+      second.page.locator(".logged .record-value").last(),
+    ).toHaveText("15");
   } finally {
     for (const ctx of contexts) await ctx.close();
     for (const id of users) await admin.auth.admin.deleteUser(id);

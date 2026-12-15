@@ -267,6 +267,26 @@ export class JournalStore {
         const s = this.snapshot;
         if (!s || s.conflicts.length || this.closed) return;
         const { changes } = diff(s.base, s.data);
+        // Older write_journal versions silently discard unknown columns. Keep
+        // the whole change pending so PT sets cannot become regular workouts.
+        if (
+          changes.exercises?.put.some((e) => e.pt_weekdays != null) ||
+          changes.workouts?.put.some((w) => w.pt_date != null)
+        ) {
+          const exercise = Object.values(s.base.exercises)[0];
+          const supportsPT = exercise
+            ? "pt_weekdays" in exercise
+            : !(
+                await backend
+                  .from("exercises")
+                  .select("pt_weekdays", { head: true })
+              ).error;
+          if (!supportsPT) {
+            this.message =
+              "Changes are saved on this device. PT will sync after the server update.";
+            return;
+          }
+        }
         if (!supportsSchedule && changes.schedule_days) {
           delete changes.schedule_days;
           this.message =

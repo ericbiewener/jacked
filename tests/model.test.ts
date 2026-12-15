@@ -26,6 +26,7 @@ import {
   undo,
   workoutRecords,
 } from "../src/data/model";
+import { ptForDay, togglePT } from "../src/data/pt";
 import { cycleDay, planDay } from "../src/data/schedule";
 import {
   applySupersetEdit,
@@ -44,6 +45,44 @@ function fixture() {
   s.data.exercises[exercise.id] = exercise;
   return { s, exercise };
 }
+it("merges PT sets started independently on two offline devices into one day", () => {
+  const { s, exercise } = fixture();
+  const other = newExercise("Row");
+  exercise.pt_weekdays = 0;
+  other.pt_weekdays = 0;
+  s.data.exercises[other.id] = other;
+  const base = structuredClone(s.data);
+  const second = structuredClone(s);
+  const midnight = new Date(2026, 11, 15).getTime();
+  const today = ptForDay(s, midnight);
+  for (const [device, entry, time] of [
+    [s, today[0], midnight + 1000],
+    [second, today[1], midnight + 2000],
+  ] as const) {
+    togglePT(device, entry.pt, time);
+    const id = entry.pt.occurrence.id;
+    expect(device.data.workouts).toEqual({});
+    const view = device.local.pt?.[id];
+    if (!view) throw Error("Missing PT draft");
+    view.rows[1].amount = "12";
+    complete(device, id, 1, true, time);
+    expect(device.local.active).toBeNull();
+  }
+  const merged = merge(base, s.data, second.data);
+  expect(merged.conflicts).toEqual([]);
+  expect(Object.values(merged.data.workouts)).toMatchObject([
+    { pt_date: "2026-12-15", started_at: midnight + 1000 },
+  ]);
+  s.data = merged.data;
+  expect(ptForDay(s, midnight).map((row) => row.sources[0].count)).toEqual([
+    1, 1,
+  ]);
+  s.data.exercises[other.id].archived = true;
+  s.data.exercises[exercise.id].pt_weekdays = null;
+  expect(ptForDay(s, midnight)).toEqual([]);
+  expect(Object.values(s.data.completed_sets)).toHaveLength(2);
+});
+
 describe("two-week schedule", () => {
   it("wraps after day 14 and advances by local dates across DST changes", () => {
     for (const [year, month, date] of [

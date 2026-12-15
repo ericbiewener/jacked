@@ -1,16 +1,20 @@
 import { Square, Timer } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useRef } from "react";
-import { type SessionData, setId } from "../data/model";
+import { getSection, type SessionData, setId } from "../data/model";
 import { clock, useUI } from "./shared";
 
 function runningStopwatch({ data, local }: SessionData) {
   // A running draft can belong to a collapsed card or a different superset round after reload.
-  for (const [id, section] of Object.entries(local.sections)) {
-    const occurrence = data.occurrences[id];
+  for (const [id, section] of Object.entries({
+    ...local.sections,
+    ...local.pt,
+  })) {
+    const pt = local.pt?.[id]?.pt;
+    const occurrence = pt?.occurrence ?? data.occurrences[id];
     if (
       !occurrence ||
-      occurrence.workout_id !== local.active ||
+      (!pt && occurrence.workout_id !== local.active) ||
       section.tracking !== "timed"
     )
       continue;
@@ -41,7 +45,7 @@ export function Stopwatch() {
   function stop() {
     const at = Date.now();
     void run((fresh) => {
-      const draft = fresh.local.sections[id]?.rows[n];
+      const draft = getSection(fresh, id)?.rows[n];
       if (
         draft?.stopwatchStartedAt !== startedAt ||
         fresh.data.completed_sets[record]

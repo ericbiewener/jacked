@@ -40,6 +40,7 @@ export function emptyJournal(): Journal {
 }
 export type Page =
   | "Workout"
+  | "PT"
   | "Routines"
   | "Exercises"
   | "Saved workouts"
@@ -62,11 +63,16 @@ export interface Section {
   hidden: boolean;
   tracking: Exercise["tracking"];
 }
+export interface PTEntry {
+  date: string;
+  occurrence: Occurrence;
+}
 export interface Device {
   page: Page;
   active: string | null;
   interval: string | null;
   sections: Record<string, Section>;
+  pt?: Record<string, Section & { pt: PTEntry }>;
   timer: { set: string; end: number; alerted: boolean } | null;
 }
 export function runningRestTimer(
@@ -89,6 +95,8 @@ export interface SessionData {
   local: Device;
   owner: string;
 }
+export const getSection = (s: SessionData, id: string) =>
+  s.local.sections[id] ?? s.local.pt?.[id];
 export const ids = () => crypto.randomUUID();
 export const ordered = <T extends { rank: number; id: string }>(rows: T[]) =>
   rows.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
@@ -197,7 +205,20 @@ export function section(
   collapsed = false,
 ): Section {
   const e = s.data.exercises[o.exercise_id];
-  const history = previous(s.data, e, s.data.workouts[o.workout_id].started_at);
+  return exerciseSection(
+    s,
+    e,
+    s.data.workouts[o.workout_id].started_at,
+    collapsed,
+  );
+}
+export function exerciseSection(
+  s: SessionData,
+  e: Exercise,
+  start: number,
+  collapsed = false,
+): Section {
+  const history = previous(s.data, e, start);
   const count = history.at(-1)?.set_number ?? 1;
   const rows: Section["rows"] = {};
   for (let n = 1; n <= count; n++) {
@@ -291,6 +312,7 @@ export function start(s: SessionData, routine: string | null, now: number) {
     id,
     name: routine ? s.data.routines[routine].name : "Freestyle workout",
     routine_id: routine,
+    pt_date: null,
     started_at: now,
   };
   resume(s, id, now);
@@ -313,7 +335,7 @@ export function suggestedWeightKg(
   n: number,
   row: Draft,
 ) {
-  const view = s.local.sections[occ];
+  const view = getSection(s, occ);
   let copied = row.copiedWeightKg;
   for (let prior = n - 1; prior > 0; prior--) {
     const record = s.data.completed_sets[setId(occ, prior)];
@@ -348,7 +370,7 @@ function draftWeightKg(
   if (validWeight(row.weight)) return kilograms(Number(row.weight), row.unit);
 }
 export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
-  const view = s.local.sections[occ];
+  const view = getSection(s, occ);
   if (!view) return;
   const lastRecord = sets(s.data, occ).at(-1);
   const lastNumber = Math.max(
@@ -389,6 +411,7 @@ export function supersetRounds(s: SessionData, members: Occurrence[]) {
 export interface Completion {
   record: SetRecord;
   deadline: number | null;
+  pt?: PTEntry;
 }
 export function prepareCompletion(
   s: SessionData,
@@ -398,13 +421,14 @@ export function prepareCompletion(
   now: number,
   input?: Draft,
 ): Completion | undefined {
-  const o = s.data.occurrences[occ],
-    view = s.local.sections[occ],
+  const pt = s.local.pt?.[occ]?.pt,
+    o = pt?.occurrence ?? s.data.occurrences[occ],
+    view = getSection(s, occ),
     row = input ?? view?.rows[n],
     id = setId(occ, n);
   if (
     !o ||
-    o.workout_id !== s.local.active ||
+    (!pt && o.workout_id !== s.local.active) ||
     !view ||
     !row ||
     view.rows[n]?.stopwatchStartedAt != null ||
@@ -436,6 +460,7 @@ export function prepareCompletion(
     amount,
     completed_at: now,
   };
+  if (pt) return { record, deadline: null, pt };
   const seconds =
     s.data.exercises[o.exercise_id].rest_seconds ?? prefs(s).rest_seconds;
   const group = o.superset_id
@@ -450,9 +475,22 @@ export function prepareCompletion(
   };
 }
 export function applyCompletion(s: SessionData, event: Completion) {
-  const { record, deadline } = event,
-    occurrence = s.data.occurrences[record.occurrence_id];
-  if (!occurrence || s.data.completed_sets[record.id]) return;
+  const { record, deadline, pt } = event;
+  if (s.data.completed_sets[record.id]) return;
+  // Create the daily PT history only on the first recorded set, including receipt replay.
+  if (pt) {
+    const o = pt.occurrence;
+    s.data.workouts[o.workout_id] ??= {
+      id: o.workout_id,
+      name: "Physical therapy",
+      routine_id: null,
+      pt_date: pt.date,
+      started_at: record.completed_at,
+    };
+    s.data.occurrences[o.id] ??= o;
+  }
+  const occurrence = s.data.occurrences[record.occurrence_id];
+  if (!occurrence) return;
   s.data.completed_sets[record.id] = record;
   if (deadline !== null && s.local.active === occurrence.workout_id)
     s.local.timer = { set: record.id, end: deadline, alerted: false };
@@ -470,7 +508,7 @@ export function complete(
 export function undo(s: SessionData, id: string) {
   const rec = s.data.completed_sets[id];
   if (!rec) return;
-  const view = s.local.sections[rec.occurrence_id];
+  const view = getSection(s, rec.occurrence_id);
   if (view) {
     const unit = prefs(s).unit;
     view.rows[rec.set_number] = {
@@ -496,7 +534,7 @@ export function move<T extends { rank: number; id: string }>(
   });
 }
 export function convertDrafts(s: SessionData, unit: Unit) {
-  for (const v of Object.values(s.local.sections))
+  for (const v of Object.values({ ...s.local.sections, ...s.local.pt }))
     for (const row of Object.values(v.rows)) {
       if (row.unit !== unit && row.weight && validWeight(row.weight))
         row.weight = displayWeight(
@@ -514,6 +552,7 @@ export const newExercise = (name: string): Exercise => ({
   id: ids(),
   name,
   subtitle: null,
+  pt_weekdays: null,
   tracking: "reps",
   notes: "",
   demo_url: "",

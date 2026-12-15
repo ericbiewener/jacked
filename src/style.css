@@ -603,6 +603,7 @@ strong {
   border-radius: 99px;
   color: var(--sub);
   font-weight: 600;
+  white-space: nowrap;
 }
 .desktop-nav svg,
 .mobile-nav svg {
@@ -929,6 +930,24 @@ strong {
 .exercise-name small {
   font-weight: 400;
 }
+.pt-summary,
+.pt-schedule .split {
+  justify-content: space-between;
+}
+.pt-summary {
+  color: var(--sub);
+  margin-bottom: 16px;
+}
+.pt-summary strong,
+.pt-credit {
+  color: var(--teal);
+}
+.pt-chevron {
+  color: var(--sub);
+}
+.exercise-toggle[aria-expanded="true"] .pt-chevron {
+  transform: rotate(180deg);
+}
 .set-progress {
   display: inline-grid;
   place-items: center;
@@ -1208,6 +1227,32 @@ form label,
   padding: 0;
   font-size: 0.9rem;
   font-weight: 650;
+}
+.pt-schedule {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px;
+}
+.pt-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.pt-days button {
+  min-height: 44px;
+  padding: 0;
+  color: var(--sub);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-weight: 650;
+  font-size: 0.85rem;
+}
+.pt-days button:first-child {
+  grid-column: 1 / -1;
+}
+.pt-days button[aria-pressed="true"] {
+  background: var(--teal);
+  color: var(--ink);
 }
 .finish-form {
   margin-top: 1rem;
@@ -1512,6 +1557,17 @@ input[type="file"]::file-selector-button {
   border: 1px solid var(--line);
   border-radius: 99px;
   padding: 4px 9px;
+}
+@media (min-width: 941px) and (max-width: 1199px) {
+  .desktop-nav svg {
+    display: none;
+  }
+  .desktop-nav button {
+    padding-inline: 8px;
+  }
+  .app-header .brand {
+    font-size: 1.5rem;
+  }
 }
 @media (max-width: 940px) {
   html {

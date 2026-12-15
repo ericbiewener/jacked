@@ -68,6 +68,19 @@ export function merge(base: Journal, local: Journal, server: Journal) {
         else delete merged[id];
         continue;
       }
+      // Offline devices can log different PT exercises first on the same day.
+      if (
+        table === "workouts" &&
+        !b[id] &&
+        l[id]?.pt_date &&
+        l[id].pt_date === r[id]?.pt_date
+      ) {
+        merged[id].started_at = Math.min(
+          Number(l[id].started_at),
+          Number(r[id].started_at),
+        );
+        continue;
+      }
       if (!l[id] || !r[id] || !b[id] || table === "schedule_days") {
         conflicts.push({
           table,

@@ -25,10 +25,12 @@ import {
   displayWeight,
   elapsed,
   entries,
+  getSection,
   type Occurrence,
   occurrences,
   prefs,
   runningRestTimer,
+  type Section,
   type SessionData,
   type SetRecord,
   setId,
@@ -126,7 +128,7 @@ function DraftRow({
   }, [draft.weight, suggested]);
   const editDraft = (edit: (row: Draft) => void) =>
     void run((f) => {
-      const view = f.local.sections[o.id];
+      const view = getSection(f, o.id);
       if (
         view &&
         (view.rows[n] || inRound) &&
@@ -227,7 +229,7 @@ function DraftRow({
           onClick={() =>
             run((f) => {
               if (!f.data.completed_sets[setId(o.id, n)])
-                delete f.local.sections[o.id].rows[n];
+                delete getSection(f, o.id).rows[n];
             }, false)
           }
         >
@@ -261,7 +263,7 @@ function SetRow({
   const { s, ask, run } = useUI();
   const [edit, setEdit] = useState<SetRecord | null>(null);
   const r = s.data.completed_sets[setId(o.id, n)];
-  const view = s.local.sections[o.id];
+  const view = getSection(s, o.id);
   const unit = prefs(s).unit;
   if (!r) {
     const last = n > 1 ? s.data.completed_sets[setId(o.id, n - 1)] : undefined;
@@ -334,6 +336,44 @@ function SetRow({
   );
 }
 
+function setNumbers(view: Section, rec: SetRecord[]) {
+  return [
+    ...new Set([
+      ...Object.keys(view.rows).map(Number),
+      ...rec.map((r) => r.set_number),
+    ]),
+  ].sort((a, b) => a - b);
+}
+
+export function SetTable({ o, nums }: { o: Occurrence; nums?: number[] }) {
+  const { s, run } = useUI();
+  const view = getSection(s, o.id);
+  const unit = prefs(s).unit;
+  const numbers = nums ?? setNumbers(view, sets(s.data, o.id));
+  return (
+    <div className="set-table">
+      <div className="set-row row-head">
+        <span>Set</span>
+        <span>Weight ({unit})</span>
+        <span>{view.tracking === "reps" ? "Reps" : "Seconds"}</span>
+        <span>Done</span>
+        <span />
+      </div>
+      {numbers.map((n) => (
+        <SetRow key={n} o={o} n={n} />
+      ))}
+      <button
+        type="button"
+        className="add-row"
+        onClick={() => run((f) => addSetRow(f, o.id), false)}
+      >
+        <Plus size={16} />
+        Add set
+      </button>
+    </div>
+  );
+}
+
 type CardAction = { text: string; action: () => void; disabled?: boolean };
 
 function ExerciseCard({
@@ -345,16 +385,10 @@ function ExerciseCard({
 }) {
   const { s, run, detail, ask } = useUI(),
     view = s.local.sections[o.id],
-    e = s.data.exercises[o.exercise_id],
-    unit = prefs(s).unit;
+    e = s.data.exercises[o.exercise_id];
   if (!view || !e || view.hidden) return null;
   const rec = sets(s.data, o.id),
-    nums = [
-      ...new Set([
-        ...Object.keys(view.rows).map(Number),
-        ...rec.map((r) => r.set_number),
-      ]),
-    ].sort((a, b) => a - b);
+    nums = setNumbers(view, rec);
   async function remove() {
     if (
       !(await ask(
@@ -423,28 +457,7 @@ function ExerciseCard({
           ]}
         />
       </div>
-      {!view.collapsed && (
-        <div className="set-table">
-          <div className="set-row row-head">
-            <span>Set</span>
-            <span>Weight ({unit})</span>
-            <span>{view.tracking === "reps" ? "Reps" : "Seconds"}</span>
-            <span>Done</span>
-            <span />
-          </div>
-          {nums.map((n) => (
-            <SetRow key={n} o={o} n={n} />
-          ))}
-          <button
-            type="button"
-            className="add-row"
-            onClick={() => run((f) => addSetRow(f, o.id), false)}
-          >
-            <Plus size={16} />
-            Add set
-          </button>
-        </div>
-      )}
+      {!view.collapsed && <SetTable o={o} nums={nums} />}
     </article>
   );
 }
@@ -585,7 +598,7 @@ export function Saved({ compact = false }: { compact?: boolean }) {
     actions = useWorkoutActions(),
     [q, setQ] = useState("");
   const workouts = Object.values(s.data.workouts)
-    .filter((w) => w.name.toLowerCase().includes(q.toLowerCase()))
+    .filter((w) => !w.pt_date && w.name.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.started_at - a.started_at);
   const list = compact ? workouts.slice(0, 3) : workouts;
   return (

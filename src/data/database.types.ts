@@ -59,6 +59,7 @@ export type Database = {
           image_path: string;
           name: string;
           notes: string;
+          pt_weekdays: number | null;
           quick_added_at: number | null;
           rest_seconds: number | null;
           subtitle: string | null;
@@ -73,6 +74,7 @@ export type Database = {
           image_path?: string;
           name: string;
           notes?: string;
+          pt_weekdays?: number | null;
           quick_added_at?: number | null;
           rest_seconds?: number | null;
           subtitle?: string | null;
@@ -86,6 +88,7 @@ export type Database = {
           image_path?: string;
           name?: string;
           notes?: string;
+          pt_weekdays?: number | null;
           quick_added_at?: number | null;
           rest_seconds?: number | null;
           subtitle?: string | null;
@@ -319,6 +322,7 @@ export type Database = {
         Row: {
           id: string;
           name: string;
+          pt_date: string | null;
           routine_id: string | null;
           started_at: number;
           user_id: string;
@@ -327,6 +331,7 @@ export type Database = {
         Insert: {
           id: string;
           name: string;
+          pt_date?: string | null;
           routine_id?: string | null;
           started_at: number;
           user_id: string;
@@ -334,6 +339,7 @@ export type Database = {
         Update: {
           id?: string;
           name?: string;
+          pt_date?: string | null;
           routine_id?: string | null;
           started_at?: number;
           user_id?: string;

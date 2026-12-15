@@ -3,6 +3,7 @@ import { Switch } from "radix-ui";
 import { useMemo, useState } from "react";
 import { type Conflict, diff, resolve } from "../data/merge";
 import { changeUnit, prefs, type Unit, whole } from "../data/model";
+import { ptScheduleLabel } from "../data/pt";
 import { scheduleDayLabel } from "../data/schedule";
 import { androidApp, workoutNotification } from "../native";
 import { dateLabel, useUI } from "./shared";
@@ -68,6 +69,8 @@ export function Settings({
     }
   }
   function conflictLabel(c: Conflict) {
+    if (c.table === "exercises" && c.field === "pt_weekdays")
+      return `${s.data.exercises[c.id].name} · PT schedule`;
     if (c.table === "schedule_days") {
       const plan = c.mine ?? c.theirs;
       if (plan && typeof plan === "object" && typeof plan.day === "number")
@@ -113,6 +116,8 @@ export function Settings({
   }
   function describeVersion(c: Conflict, side: "mine" | "theirs") {
     const value = c[side];
+    if (c.table === "exercises" && c.field === "pt_weekdays")
+      return typeof value === "number" ? ptScheduleLabel(value) : "PT off";
     if (c.table === "schedule_days")
       return (
         (value &&

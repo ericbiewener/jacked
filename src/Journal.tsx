@@ -1,5 +1,6 @@
 import {
   Dumbbell,
+  HeartPulse,
   History,
   Layers,
   LibraryBig,
@@ -12,6 +13,7 @@ import type { Account } from "./App";
 import { BrandMark } from "./components/Brand";
 import { type FinishPrompt, FinishWorkout } from "./components/FinishWorkout";
 import { ExerciseDetail, ExerciseEditor, Library } from "./components/Library";
+import { PhysicalTherapy } from "./components/PhysicalTherapy";
 import { RoutineEditor, Routines } from "./components/Routines";
 import { Settings } from "./components/Settings";
 import { StartupScreen } from "./components/StartupScreen";
@@ -31,6 +33,7 @@ import {
 
 const tabs = [
   { name: "Workout", short: "Workout", icon: Dumbbell },
+  { name: "PT", short: "PT", icon: HeartPulse },
   { name: "Routines", short: "Routines", icon: Layers },
   { name: "Exercises", short: "Exercises", icon: LibraryBig },
   { name: "Saved workouts", short: "Saved", icon: History },
@@ -233,7 +236,11 @@ export default function Journal({
         <header className="app-header">
           <h1 className="brand">
             <BrandMark />
-            {page === "Workout" ? "Workout log" : page}
+            {page === "Workout"
+              ? "Workout log"
+              : page === "PT"
+                ? "Physical therapy"
+                : page}
           </h1>
           <nav className="desktop-nav" aria-label="Main navigation">
             {tabs.map((t) => (
@@ -278,6 +285,8 @@ export default function Journal({
                 <WorkoutView />
               </div>
             </div>
+          ) : page === "PT" ? (
+            <PhysicalTherapy />
           ) : page === "Exercises" ? (
             <Library />
           ) : page === "Routines" ? (
@@ -308,7 +317,7 @@ export default function Journal({
               aria-current={page === t.name ? "page" : undefined}
               onClick={() => nav(t.name)}
             >
-              <t.icon aria-hidden="true" />
+              {t.name === "PT" ? "PT" : <t.icon aria-hidden="true" />}
             </button>
           ))}
         </nav>

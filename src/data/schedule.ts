@@ -3,7 +3,7 @@ import type { SessionData } from "./model";
 
 export const cycleLength = 14;
 const firstMonday = Date.UTC(1970, 0, 5);
-const weekdays = [
+export const weekdays = [
   "Sunday",
   "Monday",
   "Tuesday",

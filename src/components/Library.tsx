@@ -1,4 +1,5 @@
 import { Archive, History, Pencil, Trash2, Video } from "lucide-react";
+import { Switch } from "radix-ui";
 import { type FormEvent, useState } from "react";
 import {
   displayWeight,
@@ -13,6 +14,8 @@ import {
   validWeight,
   whole,
 } from "../data/model";
+import { ptScheduleLabel } from "../data/pt";
+import { weekdays } from "../data/schedule";
 import { saveImage } from "../data/store";
 import {
   dateLabel,
@@ -94,7 +97,11 @@ export function ExerciseEditor({
   const { s, run } = useUI();
   const [initial] = useState<Exercise>(() =>
     exercise
-      ? { ...exercise, subtitle: exercise.subtitle ?? null }
+      ? {
+          ...exercise,
+          subtitle: exercise.subtitle ?? null,
+          pt_weekdays: exercise.pt_weekdays ?? null,
+        }
       : newExercise(""),
   );
   const [e, set] = useState(initial);
@@ -197,6 +204,50 @@ export function ExerciseEditor({
             </button>
           </div>
         </fieldset>
+        <div className="pt-schedule">
+          <div className="split">
+            <label htmlFor="pt-enabled">Physical therapy (PT)</label>
+            <Switch.Root
+              id="pt-enabled"
+              className="switch"
+              checked={e.pt_weekdays != null}
+              onCheckedChange={(checked) =>
+                edit("pt_weekdays", checked ? 0 : null)
+              }
+            >
+              <Switch.Thumb />
+            </Switch.Root>
+          </div>
+          {e.pt_weekdays != null && (
+            <fieldset className="tracking-field">
+              <legend>Repeat</legend>
+              <div className="pt-days">
+                <button
+                  type="button"
+                  aria-pressed={e.pt_weekdays === 0}
+                  onClick={() => edit("pt_weekdays", 0)}
+                >
+                  Every day
+                </button>
+                {weekdays.map((name, day) => {
+                  const days = e.pt_weekdays ?? 0;
+                  const bit = 1 << day;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-label={name}
+                      aria-pressed={!!(days & bit)}
+                      onClick={() => edit("pt_weekdays", days ^ bit)}
+                    >
+                      {name.slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+        </div>
         <label>
           Notes
           <textarea
@@ -293,7 +344,11 @@ export function Library() {
             <Thumbnail exercise={e} />
             <span>
               <strong>{e.name}</strong>
-              <small>{e.tracking === "timed" ? "Timed" : "Repetitions"}</small>
+              <small>
+                {e.tracking === "timed" ? "Timed" : "Repetitions"}
+                {e.pt_weekdays != null &&
+                  ` · PT · ${ptScheduleLabel(e.pt_weekdays)}`}
+              </small>
             </span>
           </button>
         ))}
@@ -348,6 +403,9 @@ export function ExerciseDetail({
           {e.archived ? "Archived · " : ""}
           {e.tracking === "reps" ? "Repetitions" : "Timed"} ·{" "}
           {e.rest_seconds ?? prefs(s).rest_seconds}s rest
+          {e.pt_weekdays != null && (
+            <small>PT · {ptScheduleLabel(e.pt_weekdays)}</small>
+          )}
         </span>
       </div>
       {e.notes && <p className="notes">{e.notes}</p>}
