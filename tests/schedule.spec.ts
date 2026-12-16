@@ -80,6 +80,7 @@ test("edits the two-week plan offline and starts the routine when its day comes 
     schedule.getByRole("button", { name: "Start Lower body" }),
   ).toBeVisible();
   await schedule.getByRole("button", { name: "Start Lower body" }).click();
+  await page.getByRole("button", { name: "Minimize exercise" }).click();
   await expect(page.locator(".exercise-name")).toHaveText([
     "Back squat",
     "Romanian deadlift",

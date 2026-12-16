@@ -1939,6 +1939,182 @@ input[type="file"]::file-selector-button {
 .round-member.next-member {
   border-color: var(--teal);
 }
-.round-member .set-row {
+.superset-round .set-row {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px 44px;
+}
+
+/* A focused exercise gets the viewport. Only the exercise content scrolls. */
+.layout:has(.focus-content) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+.layout:has(.focus-content) :is(.app-header, .mobile-nav) {
+  display: none;
+}
+.main:has(.focus-content) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: min(100%, 46rem);
+  padding-block: 0;
+}
+.main:has(.focus-content) :is(.workout-log, .workout-content) {
+  display: contents;
+}
+.layout:has(.focus-content) .timerbar {
+  position: static;
+  align-self: center;
+  margin-top: 12px;
+  width: min(400px, calc(100% - 24px));
+  justify-content: space-between;
+}
+.focus-content {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+.main:has(.focus-content) .active-head {
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: 12px;
+  margin-block: 1rem;
+  flex: none;
+}
+.main:has(.focus-content) .active-head h2 {
+  flex: 1;
+  font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.main:has(.focus-content) .active-head .inline {
+  gap: 6px;
+  color: var(--sub);
+}
+.focus-position {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 1rem;
+  color: var(--teal);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.focus-position > span {
+  flex: 1;
+  background: var(--line);
+}
+.focus-position span {
+  display: block;
+  height: 5px;
+  border-radius: 10px;
+}
+.focus-position span span {
+  background: var(--aurora);
+}
+.exercise-title {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 20px 10px 20px 14px;
+  font-size: clamp(1.4rem, 5.5vw, 2rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+.exercise-title small {
+  letter-spacing: normal;
+  margin-top: 4px;
+}
+.focus-content .set-row:not(.row-head) {
+  min-height: 64px;
+}
+.focus-content .set-row input,
+.focus-content .record-value {
+  height: 50px;
+  font-size: 1.15rem;
+}
+.focus-actions {
+  justify-content: space-between;
+  margin: 0;
+}
+.focus-actions button {
+  gap: 6px;
+}
+.focus-actions button + button {
+  color: var(--sub);
+}
+.focus-nav {
+  display: flex;
+  gap: 12px;
+  padding-top: 12px;
+}
+.focus-nav .btn {
+  min-height: 56px;
+  font-size: 1.05rem;
+}
+.focus-nav .btn.icon {
+  width: 56px;
+}
+.focus-nav .btn.primary {
+  flex: 1;
+}
+
+.focus-content .superset-round {
+  padding-block: 8px;
+}
+.focus-content .superset-round + .superset-round {
+  border-top: 1px solid var(--line);
+}
+.round-heading h4 {
+  font-size: 0.95rem;
+  color: var(--teal);
+}
+@media (min-width: 360px) {
+  .round-heading,
+  .focus-content .round-member {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max(210px, 62%);
+    align-items: center;
+    column-gap: 6px;
+    margin: 0;
+    padding-left: 6px;
+  }
+  .round-heading {
+    padding-left: 9px;
+    margin-bottom: 4px;
+  }
+  .focus-content .round-info {
+    grid-row: 1 / 3;
+    overflow-wrap: anywhere;
+  }
+  .focus-content .round-name {
+    display: block;
+  }
+  .focus-content .round-name button {
+    padding: 0;
+    font-size: 0.95rem;
+  }
+  .focus-content .superset-round .set-row {
+    gap: 4px;
+    min-height: 22px;
+    font-size: 0.75rem;
+  }
+  .focus-content .round-member .set-row:not(.row-head) {
+    min-height: 52px;
+    font-size: 1rem;
+  }
+  .focus-content .round-member .set-row input,
+  .focus-content .round-member .record-value {
+    height: 44px;
+    padding-inline: 2px;
+    font-size: 1rem;
+  }
 }

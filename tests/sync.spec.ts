@@ -370,6 +370,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
     } finally {
       releaseRefresh();
     }
+    await first.page.getByRole("button", { name: "Minimize exercise" }).click();
     await checkSynced(first.page);
     await expect
       .poll(async () => sets(await read(), o).map((r) => r.amount))
@@ -458,6 +459,9 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .click();
     await second.page
       .getByRole("button", { name: "Start routine “Double press”" })
+      .click();
+    await second.page
+      .getByRole("button", { name: "Minimize exercise" })
       .click();
     await expect(
       second.page.getByRole("article", { name: "Superset" }),

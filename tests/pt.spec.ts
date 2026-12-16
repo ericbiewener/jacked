@@ -27,6 +27,7 @@ test("PT counts today's sets in a resumed workout and repeats on selected weekda
   const saved = page.locator(".saved-item").filter({ hasText: "Upper body" });
   await saved.getByRole("button", { name: /Options for/ }).click();
   await page.getByRole("menuitem", { name: "Resume" }).click();
+  await button("Minimize exercise").click();
   await button("PT").click();
   await expect(page.getByRole("status")).toHaveText("0 of 1 done");
   await button("Workout").click();
@@ -60,6 +61,7 @@ test("daily PT logs timed sets offline without replacing a workout", async ({
     page.getByRole("button", { name, exact: true });
   await button("Start routine “Upper body”").click();
   await button("Complete set 1").click();
+  await button("Minimize exercise").click();
   await button("Exercises").click();
   await button("New exercise").click();
   await page.getByLabel("Name", { exact: true }).fill("Wall sit");

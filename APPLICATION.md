@@ -143,7 +143,11 @@ The app can be closed at any point without losing the exercise order or sets alr
 
 ### 6.2 Workout layout
 
-Display each visible exercise occurrence separately in workout order with the following details and controls.
+Workouts open in a full-screen view of the first visible exercise. An empty workout opens this view after the first Quick Add. **Next exercise** and **Previous exercise** move through the workout in order, keeping each superset together. On the last exercise, **Finish Workout** replaces **Next exercise**.
+
+**Minimize exercise** opens the overview. Use the expand icon on any exercise or superset to focus on it. The selected view and exercise survive reloads on this device. Focusing an exercise leaves the overview's collapsed sections unchanged.
+
+The overview displays each visible exercise occurrence in workout order with the following details and controls.
 
 - Exercise name, optional subtitle, and image thumbnail if available.
 - Access to exercise notes, history, and demo video.
@@ -199,7 +203,7 @@ A number explicitly entered by the user takes precedence over the displayed hist
 A set can be completed in either of two ways:
 
 1. **Tap the completion checkbox/button.** Accept the explicitly entered value for each field where provided, otherwise accept its displayed default. If both effective values are valid, mark the set completed and record it.
-2. **Commit an entered rep count or duration.** Press Enter or leave the row after entering a positive whole number. Record the displayed weight, using zero if the field is empty. Moving between inputs in the row allows both values to be edited before completion.
+2. **Enter reps or seconds.** After a 750 ms pause in typing, a positive whole number completes the set using the displayed weight, or zero if the weight is blank. Pressing Enter or leaving the row completes it immediately. Moving to the weight field cancels the delay so the user can finish editing the row.
 
 Each unfinished timed set also has a **Start stopwatch** button. Starting it opens a fullscreen stopwatch with the exercise name, set number, and elapsed time. **Stop stopwatch** returns to the workout and fills the seconds field with whole seconds, with a minimum of one. The duration stays editable until the set is completed. The running stopwatch and its result survive navigation and reloads on the same device.
 
@@ -252,7 +256,9 @@ Determine the timer duration for a completed set using:
 
 The first-use default is 90 seconds. The user can change it in Settings.
 
-In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. The card shows one round at a time with one set per exercise. The initial round count uses the highest set number from any member’s matching history and defaults to one. Completing a round opens the next planned round. The final round stays visible when complete. **Add round** opens an extra round for all members. Earlier rounds remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets.
+In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. Each round has one set per exercise. The initial round count uses the highest set number from any member’s matching history and defaults to one.
+
+The focused view shows all rounds together and marks the first unfinished set **Up next**. The overview shows one round at a time, advances after a completed round and keeps the final round visible when complete. In both views, **Add round** appends a round for all members and earlier sets remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets.
 
 A superset’s **Rest after** defaults to the first exercise in each round. Choose another member or **Off** in the superset editor. Only the chosen member starts rest, using its exercise-specific duration or the global default. Logging the other members leaves the current countdown running. The grouping and rest choice carry over when resuming a workout, saving it as a routine, or duplicating a routine.
 

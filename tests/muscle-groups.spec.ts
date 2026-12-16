@@ -58,6 +58,7 @@ test("tags exercises offline, filters by group and removes tags without touching
   await expect(page.locator(".exercise-name")).toHaveText(
     "Barbell bench press",
   );
+  await button("Minimize exercise").click();
   await button("Exercises").click();
   await button("Chest").click();
   await bench.click();

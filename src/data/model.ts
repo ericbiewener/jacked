@@ -73,6 +73,8 @@ export interface PTEntry {
 export interface Device {
   page: Page;
   active: string | null;
+  // Null keeps the overview open. Older journals have no selection.
+  focusedOccurrence?: string | null;
   interval: string | null;
   sections: Record<string, Section>;
   pt?: Record<string, Section & { pt: PTEntry }>;
@@ -302,6 +304,7 @@ export function finishWorkout(s: SessionData, now: number) {
   if (i && i.ended_at === null) i.ended_at = Math.max(i.started_at, now);
   Object.assign(s.local, {
     active: null,
+    focusedOccurrence: undefined,
     interval: null,
     sections: {},
     timer: null,
@@ -309,8 +312,10 @@ export function finishWorkout(s: SessionData, now: number) {
 }
 export function resume(s: SessionData, id: string, now: number) {
   if (!s.data.workouts[id]) throw Error("This workout is unavailable.");
+  const order = occurrences(s.data, id);
   if (s.local.active !== id) {
     finishWorkout(s, now);
+    s.local.focusedOccurrence = order[0]?.id;
     const interval = ids();
     s.data.intervals[interval] = {
       id: interval,
@@ -320,7 +325,7 @@ export function resume(s: SessionData, id: string, now: number) {
     };
     Object.assign(s.local, { active: id, interval, page: "Workout" });
   }
-  for (const o of occurrences(s.data, id)) {
+  for (const o of order) {
     s.local.sections[o.id] ??= section(s, o);
     s.local.sections[o.id].hidden = false;
   }
@@ -346,6 +351,7 @@ export function append(
     default_sets: null,
   };
   s.data.occurrences[id] = o;
+  if (!order.length) s.local.focusedOccurrence = id;
   s.local.sections[id] = section(s, o, !quick && order.length > 0);
   if (quick) s.data.exercises[e.id].quick_added_at = now;
   return id;

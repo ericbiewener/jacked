@@ -1,5 +1,84 @@
 import { expect, test } from "@playwright/test";
 
+test("focuses one exercise at a time and preserves drafts, rest and the overview layout", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Explore the local demo").click();
+  await button("Start routine “Upper body”").click();
+  const exercise = page.locator(".exercise-name");
+  const next = button("Next exercise");
+  const minimize = button("Minimize exercise");
+  await expect(exercise).toHaveText("Barbell bench press");
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(minimize).toBeInViewport();
+  await button("Complete set 1").click();
+  await button("Add set").click();
+  await page.getByLabel("Set 4 weight in lb").fill("97.5");
+  await expect(next).toBeInViewport({ ratio: 1 });
+  await next.tap();
+  await expect(exercise).toHaveText("Seated cable row");
+  await expect(page.getByLabel("Set 1 weight in lb")).toHaveValue("80");
+  await expect(page.getByLabel("Rest timer")).toBeInViewport();
+  await page.reload();
+  await expect(exercise).toHaveText("Seated cable row");
+  await button("Previous exercise").click();
+  await expect(page.getByLabel("Set 4 weight in lb")).toHaveValue("97.5");
+  await expect(page.locator(".logged")).toHaveCount(1);
+  await minimize.click();
+  await expect(exercise).toHaveText([
+    "Barbell bench press",
+    "Seated cable row",
+    "Overhead press",
+  ]);
+  await expect(button("Seated cable row")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await button("Focus on Seated cable row").click();
+  await expect(page.getByLabel("Set 1 reps")).toBeEditable();
+  await next.click();
+  await expect(exercise).toHaveText("Overhead press");
+  await expect(next).toHaveCount(0);
+  await expect(button("Finish Workout")).toBeInViewport();
+  await minimize.click();
+  await expect(button("Focus on Overhead press")).toBeFocused();
+  await expect(button("Seated cable row")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+test("focus follows the selected occurrence through reordering, Quick Add and removal", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Explore the local demo").click();
+  await button("Start routine “Upper body”").click();
+  const options = button("Options for Barbell bench press");
+  await button("Complete set 1").click();
+  await options.click();
+  await page.getByRole("menuitem", { name: "Move down" }).click();
+  await expect(page.getByText("Exercise 2 of 3")).toBeVisible();
+  await expect(page.locator(".logged")).toHaveCount(1);
+  await button("Quick Add").click();
+  await page.getByRole("button", { name: /Barbell bench press/ }).click();
+  await expect(page.getByText("Exercise 4 of 4")).toBeVisible();
+  await expect(button("Complete set 1")).toBeVisible();
+  await options.click();
+  await page.getByRole("menuitem", { name: "Remove exercise" }).click();
+  await button("Continue").click();
+  await expect(page.locator(".exercise-name")).toHaveText("Overhead press");
+  await button("Previous exercise").click();
+  await expect(page.locator(".logged")).toHaveCount(1);
+});
+
 test("only tapping Play starts a workout from Your routines", async ({
   page,
 }) => {
@@ -30,6 +109,7 @@ test("saved duration stays fixed until a resumed workout finishes", async ({
   await page.clock.setFixedTime(new Date("2026-12-02T12:05:00Z"));
   await expect(timer).toHaveText("47:00 elapsed");
 
+  await page.getByRole("button", { name: "Minimize exercise" }).click();
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
   await nav.getByRole("button", { name: "Saved", exact: true }).click();
   await expect(saved).toContainText("9 sets · 42:00");
@@ -73,6 +153,53 @@ test("routine and Quick Add sets start rest on completion", async ({
   await added.getByLabel("Complete set 2").click();
   await expect(added.locator(".logged")).toHaveCount(2);
   await expect(timer).toBeVisible();
+});
+
+test("typing reps completes the set once after a pause in typing", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-09T18:00:00Z") });
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  await page
+    .getByRole("button", { name: "Start routine “Upper body”" })
+    .click();
+  const reps = page.getByLabel("Set 1 reps");
+  const weight = page.getByLabel("Set 1 weight in lb");
+  const logged = page.locator(".logged .record-value");
+  await expect(reps).toHaveAttribute("placeholder", "10");
+  await page.clock.pauseAt(new Date("2026-12-09T18:01:00Z"));
+  await weight.fill("90");
+  await page.clock.runFor(1000);
+  await expect(logged).toHaveCount(0);
+  await reps.fill("8");
+  await weight.fill("92.5");
+  await page.clock.runFor(1000);
+  await expect(logged).toHaveCount(0);
+  await reps.fill("9");
+  await reps.clear();
+  await page.clock.runFor(1000);
+  await expect(logged).toHaveCount(0);
+  await reps.fill("0");
+  await page.clock.runFor(1000);
+  await expect(logged).toHaveCount(0);
+  await reps.fill("1");
+  await page.clock.runFor(500);
+  await reps.press("2");
+  await page.clock.runFor(500);
+  await expect(reps).toBeFocused();
+  await expect(reps).toHaveValue("12");
+  await page.clock.runFor(500);
+  await expect(logged).toHaveText(["92.5", "12"]);
+  await expect(page.getByLabel("Rest timer")).toBeVisible();
+  await page.clock.resume();
+  await page.getByLabel("Recorded set 1 options").click();
+  await page.getByRole("menuitem", { name: "Undo completion" }).click();
+  await page.getByRole("button", { name: "Undo set" }).click();
+  await expect(reps).toHaveValue("12");
+  await page.clock.fastForward(2000);
+  await expect(logged).toHaveCount(0);
+  await expect(page.getByLabel("Rest timer")).toHaveCount(0);
 });
 
 test("a timed set keeps its stopwatch offline and fills editable seconds when stopped", async ({
@@ -148,7 +275,9 @@ test("finishing can update the source routine or leave it as it was", async ({
   });
   const prompt = page.getByRole("dialog", { name: "Finish workout?" });
   const save = prompt.getByRole("checkbox", { name: /Update “Upper body”/ });
+  const minimize = page.getByRole("button", { name: "Minimize exercise" });
   await startUpper.click();
+  await minimize.click();
   const rowHeader = page.getByRole("button", {
     name: "Seated cable row",
     exact: true,
@@ -190,6 +319,7 @@ test("finishing can update the source routine or leave it as it was", async ({
   await expect(startUpper).toBeVisible();
   await page.reload();
   await startUpper.click();
+  await minimize.click();
   await expect(plank).toBeVisible();
   await expect(first.getByLabel("Set 4 reps")).toHaveCount(0);
   await first.getByLabel("Complete set 1", { exact: true }).click();
@@ -202,6 +332,7 @@ test("finishing can update the source routine or leave it as it was", async ({
     .getByRole("button", { name: "Finish workout", exact: true })
     .click();
   await startUpper.click();
+  await minimize.click();
   await expect(plank).toBeVisible();
   await expect(first.getByLabel("Set 2 reps")).toHaveCount(0);
 });
@@ -254,6 +385,8 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
     .getByRole("menuitem", { name: "Hide from current workout" })
     .click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator(".exercise-name")).toHaveText("Seated cable row");
+  await page.getByRole("button", { name: "Minimize exercise" }).click();
   await expect(page.locator(".exercise-card")).toHaveCount(2);
   await page.reload();
   await expect(page.locator(".exercise-card")).toHaveCount(2);
@@ -514,6 +647,7 @@ test("deleting a workout requires confirmation and only stops the selected sessi
     .first()
     .getByLabel("Complete set 1")
     .click();
+  await page.getByRole("button", { name: "Minimize exercise" }).click();
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
   await nav.getByRole("button", { name: "Saved", exact: true }).click();
   const lower = page.locator(".saved-item").filter({ hasText: "Lower body" });

@@ -1,5 +1,63 @@
 import { expect, test } from "@playwright/test";
 
+test("focused supersets keep all rounds editable and mark only the next set", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Explore the local demo").click();
+  await button("Start routine “Upper body”").click();
+  await button("Options for Barbell bench press").click();
+  await page.getByRole("menuitem", { name: "Create superset" }).click();
+  await button("2. Seated cable row").click();
+  await button("Save superset").click();
+
+  const card = page.getByRole("article", { name: "Superset" });
+  const round = (n: number) =>
+    card.getByRole("region", { name: `Round ${n}`, exact: true });
+  const bench = round(1).getByRole("region", { name: "Barbell bench press" });
+  const row = round(1).getByRole("region", { name: "Seated cable row" });
+  await expect(card.getByRole("heading", { level: 4 })).toHaveText([
+    "Round 1 of 3",
+    "Round 2 of 3",
+    "Round 3 of 3",
+  ]);
+  await expect(button("Previous round")).toHaveCount(0);
+  await expect(button("Next round")).toHaveCount(0);
+  await expect(card.getByText("Up next")).toHaveCount(1);
+  await expect(bench).toContainText("Up next");
+  await bench.getByLabel("Complete set 1").click();
+  await expect(row).toContainText("Up next");
+  await row.getByLabel("Complete set 1").click();
+  await expect(round(2)).toContainText("Up next");
+  await bench.getByLabel("Recorded set 1 options").click();
+  await page.getByRole("menuitem", { name: "Correct set" }).click();
+  await page.getByLabel("Weight (lb)", { exact: true }).fill("95");
+  await button("Save correction").click();
+  await expect(round(3).getByLabel("Set 3 weight in lb").first()).toHaveValue(
+    "95",
+  );
+  await button("Add round").click();
+  await expect(round(4).getByLabel("Set 4 reps")).toHaveCount(2);
+  await expect(button("Next exercise")).toBeInViewport();
+  await page.reload();
+  await expect(round(1).getByLabel("Completed", { exact: true })).toHaveCount(
+    2,
+  );
+  await expect(round(2)).toContainText("Up next");
+  await expect(round(4).getByLabel("Set 4 reps")).toHaveCount(2);
+  await button("Minimize exercise").click();
+  await card.locator(".exercise-toggle").click();
+  await expect(round(2)).toBeVisible();
+  await expect(round(1)).toHaveCount(0);
+  await button("Previous round").click();
+  await expect(round(1)).toBeVisible();
+  await button("Focus on superset").click();
+  await expect(card.getByRole("heading", { level: 4 })).toHaveCount(4);
+  await expect(round(2)).toContainText("Up next");
+});
+
 test("logs superset rounds offline, rests after the selected exercise and saves the grouping to a routine", async ({
   page,
   context,
@@ -11,6 +69,8 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
     name: "Start routine “Upper body”",
   });
   await start.click();
+  const minimize = page.getByRole("button", { name: "Minimize exercise" });
+  await minimize.click();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await context.setOffline(true);
   await page.getByLabel("Options for Barbell bench press").click();
@@ -69,6 +129,10 @@ test("logs superset rounds offline, rests after the selected exercise and saves 
   await finish.getByRole("checkbox", { name: /Update “Upper body”/ }).check();
   await finish.getByRole("button", { name: "Save routine and finish" }).click();
   await start.click();
+  await expect(card).toContainText("Round 1 of 2");
+  await page.getByRole("button", { name: "Next exercise" }).click();
+  await expect(page.locator(".exercise-name")).toHaveText("Overhead press");
+  await minimize.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await expect(card).toContainText("Rest after Seated cable row");
@@ -128,11 +192,9 @@ test("creates a routine superset with a timed library partner, disables rest and
     .click();
 
   const card = page.getByRole("article", { name: "Superset" });
-  await card
-    .getByRole("button", { name: /Weighted plank/, expanded: false })
-    .click();
   await expect(card).toContainText("Rest off");
-  const plank = card.getByRole("region", { name: "Weighted plank" });
+  const first = card.getByRole("region", { name: "Round 1" });
+  const plank = first.getByRole("region", { name: "Weighted plank" });
   await expect(plank.getByLabel("Set 1 seconds")).toHaveAttribute(
     "placeholder",
     "30",
@@ -150,18 +212,20 @@ test("creates a routine superset with a timed library partner, disables rest and
   ).toBeFocused();
   await expect(plank.getByLabel("Set 1 seconds")).toHaveValue("1");
   await plank.getByLabel("Set 1 seconds").fill("20");
-  await plank.getByLabel("Complete set 1").click();
   await expect(plank.locator(".logged .record-value")).toHaveText(["45", "20"]);
-  await card
+  await first
     .getByRole("region", { name: "Barbell bench press" })
     .getByLabel("Complete set 1")
     .click();
-  await card
+  await first
     .getByRole("region", { name: "Seated cable row" })
     .getByLabel("Complete set 1")
     .click();
-  await expect(card).toContainText("Round 2");
+  await expect(card.getByRole("region", { name: "Round 2" })).toContainText(
+    "Up next",
+  );
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
+  await page.getByRole("button", { name: "Minimize exercise" }).click();
   await card.getByLabel("Superset options").click();
   await page.getByRole("menuitem", { name: "Edit superset" }).click();
   await page.getByRole("button", { name: "Ungroup exercises" }).click();

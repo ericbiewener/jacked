@@ -6,6 +6,8 @@ import {
   History,
   Layers,
   Link2,
+  Maximize2,
+  Minimize2,
   Play,
   Plus,
   Timer,
@@ -13,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   type FocusEvent,
+  type ReactNode,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -38,6 +41,7 @@ import {
   suggestedWeightKg,
   supersetRounds,
   undo,
+  whole,
 } from "../data/model";
 import {
   applySupersetEdit,
@@ -122,6 +126,10 @@ function DraftRow({
   const weightInput = useRef<HTMLInputElement>(null),
     amountInput = useRef<HTMLInputElement>(null),
     completeButton = useRef<HTMLButtonElement>(null);
+  const pendingCompletion = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    return () => window.clearTimeout(pendingCompletion.current);
+  }, []);
   useLayoutEffect(() => {
     if (draft.weight === undefined && weightInput.current)
       weightInput.current.value = suggested;
@@ -161,6 +169,7 @@ function DraftRow({
       .catch((e) => error(e.message));
   };
   function commitOnBlur(e: FocusEvent<HTMLInputElement>) {
+    window.clearTimeout(pendingCompletion.current);
     if (
       e.relatedTarget === completeButton.current ||
       !e.currentTarget.parentElement?.contains(e.relatedTarget)
@@ -206,6 +215,13 @@ function DraftRow({
           editDraft((row) => {
             row.amount = amount;
           });
+          // Only typing starts the delay. Restored drafts and stopwatch results stay editable.
+          window.clearTimeout(pendingCompletion.current);
+          if (whole(amount))
+            pendingCompletion.current = window.setTimeout(
+              () => commit(false),
+              750,
+            );
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
@@ -376,18 +392,71 @@ export function SetTable({ o, nums }: { o: Occurrence; nums?: number[] }) {
 
 type CardAction = { text: string; action: () => void; disabled?: boolean };
 
+function CardTitle({
+  children,
+  name,
+  collapsed,
+  onToggle,
+  onMaximize,
+}: {
+  children: ReactNode;
+  name: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  onMaximize?: () => void;
+}) {
+  const maximize = useRef<HTMLButtonElement>(null);
+  const focused = !onMaximize;
+  const wasFocused = useRef(focused);
+  useLayoutEffect(() => {
+    if (wasFocused.current && !focused) maximize.current?.focus();
+    wasFocused.current = focused;
+  }, [focused]);
+  if (focused)
+    return (
+      <h3 className="exercise-title" aria-live="polite">
+        {children}
+      </h3>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className="exercise-toggle"
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+      >
+        {children}
+      </button>
+      <button
+        type="button"
+        className="icon"
+        ref={maximize}
+        aria-label={`Focus on ${name}`}
+        title={`Focus on ${name}`}
+        onClick={onMaximize}
+      >
+        <Maximize2 aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
 function ExerciseCard({
   o,
   actions,
+  onMaximize,
 }: {
   o: Occurrence;
   actions: CardAction[];
+  onMaximize?: () => void;
 }) {
   const { s, run, detail, ask } = useUI(),
     view = s.local.sections[o.id],
     e = s.data.exercises[o.exercise_id];
   if (!view || !e || view.hidden) return null;
-  const rec = sets(s.data, o.id),
+  const collapsed = !!onMaximize && view.collapsed,
+    rec = sets(s.data, o.id),
     nums = setNumbers(view, rec);
   async function remove() {
     if (
@@ -401,6 +470,11 @@ function ExerciseCard({
     )
       return;
     await run((f) => {
+      if (f.local.focusedOccurrence !== null) {
+        const blocks = workoutBlocks(f, o.workout_id);
+        const i = blocks.findIndex(([first]) => first.id === o.id);
+        f.local.focusedOccurrence = (blocks[i + 1] ?? blocks[i - 1])?.[0].id;
+      }
       if (sets(f.data, o.id).length) f.local.sections[o.id].hidden = true;
       else {
         delete f.data.occurrences[o.id];
@@ -411,11 +485,11 @@ function ExerciseCard({
   return (
     <article className="exercise-card">
       <div className="exercise-head">
-        <button
-          type="button"
-          className="exercise-toggle"
-          aria-expanded={!view.collapsed}
-          onClick={() =>
+        <CardTitle
+          name={e.name}
+          collapsed={collapsed}
+          onMaximize={onMaximize}
+          onToggle={() =>
             run((f) => {
               const section = f.local.sections[o.id];
               section.collapsed = !section.collapsed;
@@ -427,7 +501,7 @@ function ExerciseCard({
             {e.name}
             {e.subtitle && <small>{e.subtitle}</small>}
           </span>
-        </button>
+        </CardTitle>
         {nums.length > 0 && (
           <span
             className="set-progress"
@@ -457,27 +531,53 @@ function ExerciseCard({
           ]}
         />
       </div>
-      {!view.collapsed && <SetTable o={o} nums={nums} />}
+      {!collapsed && <SetTable o={o} nums={nums} />}
     </article>
   );
 }
 function SupersetCard({
   members,
   actions,
+  onMaximize,
 }: {
   members: Occurrence[];
   actions: CardAction[];
+  onMaximize?: () => void;
 }) {
   const { s, detail, run } = useUI();
   const [review, setReview] = useState<number | null>(null);
   const { visible, completed, last } = supersetRounds(s, members);
   const sectionId = visible[0].id;
-  const collapsed = s.local.sections[sectionId].supersetCollapsed ?? true;
+  const focused = !onMaximize;
+  const collapsed =
+    !focused && (s.local.sections[sectionId].supersetCollapsed ?? true);
   let current = 1;
   while (current <= last && completed.every((rounds) => rounds.has(current)))
     current++;
-  const round = Math.min(review ?? current, last);
-  const next = completed.findIndex((rounds) => !rounds.has(round));
+  const selected = Math.min(review ?? current, last);
+  const rounds = focused
+    ? Array.from({ length: last }, (_, i) => i + 1)
+    : [selected];
+  const activeRound = focused ? current : selected;
+  const next = completed.findIndex((done) => !done.has(activeRound));
+  const sharedLabels =
+    focused &&
+    visible.every(
+      (o) =>
+        s.local.sections[o.id].tracking ===
+        s.local.sections[sectionId].tracking,
+    );
+  function labels(id: string) {
+    return (
+      <div className="set-row row-head">
+        <span>Weight ({prefs(s).unit})</span>
+        <span>
+          {s.local.sections[id].tracking === "reps" ? "Reps" : "Seconds"}
+        </span>
+        <span>Done</span>
+      </div>
+    );
+  }
   const trigger = restMember(members);
   const navigate = (n: number) => setReview(n === current ? null : n);
   async function addRound() {
@@ -493,16 +593,16 @@ function SupersetCard({
       added = plan.last + 1;
       for (const o of plan.visible) addSetRow(f, o.id, added);
     }, false);
-    if (saved && added !== undefined) navigate(added);
+    if (!focused && saved && added !== undefined) navigate(added);
   }
   return (
     <article className="exercise-card superset-card" aria-label="Superset">
       <div className="exercise-head">
-        <button
-          type="button"
-          className="exercise-toggle"
-          aria-expanded={!collapsed}
-          onClick={() =>
+        <CardTitle
+          name="superset"
+          collapsed={collapsed}
+          onMaximize={onMaximize}
+          onToggle={() =>
             run((f) => {
               const section = f.local.sections[sectionId];
               if (section)
@@ -527,62 +627,75 @@ function SupersetCard({
                   : "Rest off"}
             </small>
           </span>
-        </button>
+        </CardTitle>
         <Menu label="Superset options" items={actions} />
       </div>
       {!collapsed && (
         <div className="set-table">
-          <div className="round-nav">
-            <strong aria-live="polite">
-              Round {round} of {last}
-            </strong>
-            <button
-              type="button"
-              className="icon"
-              aria-label="Previous round"
-              disabled={round <= 1}
-              onClick={() => navigate(round - 1)}
-            >
-              <ChevronLeft />
-            </button>
-            <button
-              type="button"
-              className="icon"
-              aria-label="Next round"
-              disabled={round >= last}
-              onClick={() => navigate(round + 1)}
-            >
-              <ChevronRight />
-            </button>
-          </div>
-          {visible.map((o, i) => {
-            const e = s.data.exercises[o.exercise_id];
-            return (
-              <section
-                className={`round-member${i === next ? " next-member" : ""}`}
-                key={o.id}
-                aria-label={e.name}
+          {!focused && (
+            <div className="round-nav">
+              <strong aria-live="polite">
+                Round {selected} of {last}
+              </strong>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Previous round"
+                disabled={selected <= 1}
+                onClick={() => navigate(selected - 1)}
               >
-                <div className="round-name">
-                  <button type="button" onClick={() => detail(e.id)}>
-                    {e.name}
-                  </button>
-                  {i === next && <small>Up next</small>}
+                <ChevronLeft />
+              </button>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Next round"
+                disabled={selected >= last}
+                onClick={() => navigate(selected + 1)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          )}
+          {rounds.map((round) => (
+            <section
+              className="superset-round"
+              key={round}
+              aria-label={`Round ${round}`}
+            >
+              {focused && (
+                <div className="round-heading">
+                  <h4>
+                    Round {round} of {last}
+                  </h4>
+                  {sharedLabels && labels(sectionId)}
                 </div>
-                {e.subtitle && <small>{e.subtitle}</small>}
-                <div className="set-row row-head">
-                  <span>Weight ({prefs(s).unit})</span>
-                  <span>
-                    {s.local.sections[o.id].tracking === "reps"
-                      ? "Reps"
-                      : "Seconds"}
-                  </span>
-                  <span>Done</span>
-                </div>
-                <SetRow key={round} o={o} n={round} inRound />
-              </section>
-            );
-          })}
+              )}
+              {visible.map((o, i) => {
+                const e = s.data.exercises[o.exercise_id];
+                const upNext = round === activeRound && i === next;
+                return (
+                  <section
+                    className={`round-member${upNext ? " next-member" : ""}`}
+                    key={o.id}
+                    aria-label={e.name}
+                  >
+                    <div className="round-info">
+                      <div className="round-name">
+                        <button type="button" onClick={() => detail(e.id)}>
+                          {e.name}
+                        </button>
+                        {upNext && <small>Up next</small>}
+                      </div>
+                      {e.subtitle && <small>{e.subtitle}</small>}
+                    </div>
+                    {!sharedLabels && labels(o.id)}
+                    <SetRow o={o} n={round} inRound />
+                  </section>
+                );
+              })}
+            </section>
+          ))}
           <button type="button" className="add-row" onClick={addRound}>
             <Plus size={16} />
             Add round
@@ -657,6 +770,12 @@ export function Saved({ compact = false }: { compact?: boolean }) {
     </>
   );
 }
+function workoutBlocks(s: SessionData, id: string) {
+  return exerciseBlocks(occurrences(s.data, id)).filter((block) =>
+    block.some((o) => s.local.sections[o.id] && !s.local.sections[o.id].hidden),
+  );
+}
+
 export function WorkoutView() {
   const { s, run, now } = useUI(),
     actions = useWorkoutActions(),
@@ -664,6 +783,11 @@ export function WorkoutView() {
     [group, setGroup] = useState<Occurrence[] | null>(null),
     w = s.local.active ? s.data.workouts[s.local.active] : null;
   const title = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const focusId = s.local.focusedOccurrence;
+  useLayoutEffect(() => {
+    if (focusId !== null) content.current?.scrollTo(0, 0);
+  }, [focusId]);
   const previousActive = useRef(s.local.active);
   useEffect(() => {
     if (s.local.active && s.local.active !== previousActive.current)
@@ -739,17 +863,24 @@ export function WorkoutView() {
         <Saved compact />
       </>
     );
-  const workoutBlocks = (f: SessionData) =>
-    exerciseBlocks(occurrences(f.data, w.id)).filter((block) =>
-      block.some(
-        (o) => f.local.sections[o.id] && !f.local.sections[o.id].hidden,
-      ),
-    );
-  const blocks = workoutBlocks(s);
+  const blocks = workoutBlocks(s, w.id);
   const visible = blocks.flat().filter((o) => !s.local.sections[o.id]?.hidden);
+  const index =
+    focusId === null
+      ? -1
+      : Math.max(
+          0,
+          blocks.findIndex((block) => block.some((o) => o.id === focusId)),
+        );
+  const focused = blocks[index];
+  const last = index === blocks.length - 1;
+  const focus = (id: string | null) =>
+    run((f) => {
+      if (f.local.active === w.id) f.local.focusedOccurrence = id;
+    }, false);
   function shift(anchor: Occurrence, by: number) {
     void run((f) => {
-      const current = workoutBlocks(f);
+      const current = workoutBlocks(f, anchor.workout_id);
       const index = current.findIndex((block) =>
         block.some((o) => o.id === anchor.id),
       );
@@ -772,57 +903,131 @@ export function WorkoutView() {
           <Clock3 size={16} aria-hidden="true" />
           {clock(elapsed(s.data, w.id, now))} elapsed
         </span>
+        {focused && (
+          <button
+            type="button"
+            className="btn icon"
+            aria-label="Minimize exercise"
+            title="Show all exercises"
+            onClick={() => focus(null)}
+          >
+            <Minimize2 aria-hidden="true" />
+          </button>
+        )}
       </div>
-      {blocks.map((block, i) => {
-        const o = block[0],
-          grouped = block.length > 1;
-        const actions = [
-          {
-            text: grouped ? "Edit superset" : "Create superset",
-            action: () => setGroup(block),
-          },
-          { text: "Move up", action: () => shift(o, -1), disabled: i === 0 },
-          {
-            text: "Move down",
-            action: () => shift(o, 1),
-            disabled: i === blocks.length - 1,
-          },
-        ];
-        return grouped ? (
-          <SupersetCard
-            key={`${w.id}-${o.superset_id}`}
-            members={block}
-            actions={actions}
-          />
-        ) : (
-          <ExerciseCard key={o.id} o={o} actions={actions} />
-        );
-      })}
-      {!visible.length && (
-        <Empty>Quick Add an exercise to start logging sets.</Empty>
+      <div ref={content} className={focused ? "focus-content" : undefined}>
+        {focused && (
+          <div className="focus-position" aria-live="polite">
+            Exercise {index + 1} of {blocks.length}
+            <span>
+              <span
+                style={{ width: `${((index + 1) / blocks.length) * 100}%` }}
+              />
+            </span>
+          </div>
+        )}
+        {blocks.map((block, i) => {
+          if (focused && block !== focused) return null;
+          const o = block[0],
+            grouped = block.length > 1;
+          const onMaximize = focused ? undefined : () => focus(o.id);
+          const actions = [
+            {
+              text: grouped ? "Edit superset" : "Create superset",
+              action: () => setGroup(block),
+            },
+            { text: "Move up", action: () => shift(o, -1), disabled: i === 0 },
+            {
+              text: "Move down",
+              action: () => shift(o, 1),
+              disabled: i === blocks.length - 1,
+            },
+          ];
+          return grouped ? (
+            <SupersetCard
+              key={`${w.id}-${o.superset_id}`}
+              members={block}
+              actions={actions}
+              onMaximize={onMaximize}
+            />
+          ) : (
+            <ExerciseCard
+              key={o.id}
+              o={o}
+              actions={actions}
+              onMaximize={onMaximize}
+            />
+          );
+        })}
+        {!visible.length && (
+          <Empty>Quick Add an exercise to start logging sets.</Empty>
+        )}
+        <div
+          className={
+            focused ? "actions focus-actions" : "actions workout-actions"
+          }
+        >
+          <button
+            type="button"
+            className={focused ? "text-link" : "btn primary"}
+            onClick={() => setPick(true)}
+          >
+            <Plus />
+            Quick Add
+          </button>
+          {(!focused || !last) && (
+            <button
+              type="button"
+              className={focused ? "text-link" : "btn"}
+              onClick={actions.finish}
+            >
+              <Check />
+              Finish Workout
+            </button>
+          )}
+          {!focused && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void actions.delete(w)}
+            >
+              <Trash2 />
+              Delete Workout
+            </button>
+          )}
+        </div>
+      </div>
+      {focused && (
+        <div className="focus-nav">
+          {index > 0 && (
+            <button
+              type="button"
+              className="btn icon"
+              aria-label="Previous exercise"
+              onClick={() => focus(blocks[index - 1][0].id)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </button>
+          )}
+          {last ? (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={actions.finish}
+            >
+              <Check /> Finish Workout
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => focus(blocks[index + 1][0].id)}
+            >
+              Next exercise <ChevronRight aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
-      <div className="actions workout-actions">
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => setPick(true)}
-        >
-          <Plus />
-          Quick Add
-        </button>
-        <button type="button" className="btn" onClick={actions.finish}>
-          <Check />
-          Finish Workout
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => void actions.delete(w)}
-        >
-          <Trash2 />
-          Delete Workout
-        </button>
-      </div>
       {group && (
         <SupersetEditor
           initial={group}
@@ -866,7 +1071,8 @@ export function WorkoutView() {
           onPick={async (e) => {
             if (
               await run((f) => {
-                append(f, f.data.exercises[e.id], true, Date.now());
+                const id = append(f, f.data.exercises[e.id], true, Date.now());
+                if (focused || !blocks.length) f.local.focusedOccurrence = id;
               })
             )
               setPick(false);

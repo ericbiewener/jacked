@@ -61,6 +61,7 @@ test("builds a combo offline and starts its current routines in order from the s
   await expect(button("Start Full body")).toBeVisible();
   await page.reload();
   await button("Start Full body").click();
+  await button("Minimize exercise").click();
   await expect(page.locator(".exercise-name")).toHaveText([
     "Back squat",
     "Romanian deadlift",
