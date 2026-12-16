@@ -16,9 +16,23 @@ test("focuses one exercise at a time and preserves drafts, rest and the overview
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(minimize).toBeInViewport();
+  const second = page.getByRole("group", { name: "Set 2" });
+  const weight = page.getByLabel("Set 2 weight in lb");
+  await expect(second).toBeVisible();
+  await expect(second).toHaveCSS("opacity", "0.5");
+  await expect(weight).toBeDisabled();
+  await expect(page.getByLabel("Set 2 reps")).toBeDisabled();
+  await expect(button("Complete set 2")).toBeDisabled();
+  await expect(button("Remove set row 2")).toBeDisabled();
+  await button("Remove set row 1").press("Tab");
+  await expect(button("Add set")).toBeFocused();
   await button("Complete set 1").click();
+  await expect(second).toHaveCSS("opacity", "1");
+  await expect(weight).toBeEditable();
+  await expect(button("Complete set 2")).toBeEnabled();
   await button("Add set").click();
-  await page.getByLabel("Set 4 weight in lb").fill("97.5");
+  await expect(page.getByLabel("Set 4 weight in lb")).toBeDisabled();
+  await weight.fill("97.5");
   await expect(next).toBeInViewport({ ratio: 1 });
   await next.tap();
   await expect(exercise).toHaveText("Seated cable row");
@@ -27,6 +41,7 @@ test("focuses one exercise at a time and preserves drafts, rest and the overview
   await page.reload();
   await expect(exercise).toHaveText("Seated cable row");
   await button("Previous exercise").click();
+  await expect(weight).toHaveValue("97.5");
   await expect(page.getByLabel("Set 4 weight in lb")).toHaveValue("97.5");
   await expect(page.locator(".logged")).toHaveCount(1);
   await minimize.click();
@@ -197,6 +212,8 @@ test("typing reps completes the set once after a pause in typing", async ({
   await page.getByRole("menuitem", { name: "Undo completion" }).click();
   await page.getByRole("button", { name: "Undo set" }).click();
   await expect(reps).toHaveValue("12");
+  await expect(reps).toBeEditable();
+  await expect(page.getByLabel("Set 2 reps")).toBeDisabled();
   await page.clock.fastForward(2000);
   await expect(logged).toHaveCount(0);
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
@@ -225,12 +242,12 @@ test("a timed set keeps its stopwatch offline and fills editable seconds when st
     .filter({ hasText: "Weighted plank" });
   const weight = plank.getByLabel("Set 1 weight in lb");
   const seconds = plank.getByLabel("Set 1 seconds");
+  const startButton = plank.getByRole("button", { name: /Start stopwatch/ });
+  await expect(startButton).toHaveCount(1);
   await expect(weight).toHaveValue("45");
   await weight.fill("");
   await seconds.fill("9");
-  await plank
-    .getByRole("button", { name: "Start stopwatch for set 1" })
-    .click();
+  await startButton.click();
   const stopwatch = page.getByRole("dialog", { name: "Weighted plank" });
   const elapsed = stopwatch.getByRole("timer", {
     name: "Stopwatch elapsed time",
@@ -251,13 +268,62 @@ test("a timed set keeps its stopwatch offline and fills editable seconds when st
   await expect(seconds).toBeEditable();
   await expect(seconds).toHaveValue("42");
   await expect(plank.getByLabel("Set 2 seconds")).toHaveValue("");
+  await expect(plank.getByLabel("Set 2 seconds")).toBeDisabled();
   await expect(page.getByLabel("Rest timer")).toHaveCount(0);
   await page.reload();
   await expect(seconds).toHaveValue("42");
   await expect(weight).toHaveValue("");
+  await expect(startButton).toHaveAccessibleName("Start stopwatch for set 1");
   await plank.getByLabel("Complete set 1").click();
   await expect(plank.locator(".logged .record-value")).toHaveText(["0", "42"]);
   await expect(page.getByLabel("Rest timer")).toBeVisible();
+  await expect(startButton).toHaveAccessibleName("Start stopwatch for set 2");
+  await startButton.click();
+  await expect(stopwatch.getByText("Set 2", { exact: true })).toBeVisible();
+  await page.clock.setFixedTime(new Date(start.getTime() + 57000));
+  await stopwatch.getByRole("button", { name: "Stop stopwatch" }).click();
+  await expect(plank.getByLabel("Set 2 seconds")).toHaveValue("15");
+  await expect(plank.getByLabel("Set 3 seconds")).toHaveValue("");
+  await expect(plank.getByLabel("Remove set row 3")).toBeDisabled();
+  await plank.getByLabel("Complete set 2").click();
+  await plank.getByLabel("Remove set row 3").click();
+  await expect(startButton).toHaveCount(0);
+});
+
+test("only offers a routine update while the exercise order differs", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Explore the local demo").click();
+  await button("Start routine “Upper body”").click();
+  const finish = button("Finish Workout");
+  const prompt = page.getByRole("dialog", { name: "Finish workout?" });
+  await finish.click();
+  await expect(prompt).toBeVisible();
+  await expect(prompt.getByRole("checkbox")).toHaveCount(0);
+  await button("Cancel").click();
+
+  await page.getByLabel("Set 1 weight in lb").fill("90");
+  await button("Complete set 1").click();
+  await button("Add set").click();
+  const move = async (name: string) => {
+    await button("Options for Barbell bench press").click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await move("Move down");
+  await finish.click();
+  await expect(prompt.getByRole("checkbox")).not.toBeChecked();
+  await expect(prompt.getByRole("listitem")).toHaveText([
+    "Reordered exercises · #1 Seated cable row, #2 Barbell bench press",
+  ]);
+  await button("Cancel").click();
+  await move("Move up");
+  await finish.click();
+  await expect(prompt).toBeVisible();
+  await expect(prompt.getByRole("checkbox")).toHaveCount(0);
+  await expect(prompt.getByRole("list")).toHaveCount(0);
 });
 
 test("finishing can update the source routine or leave it as it was", async ({
@@ -308,6 +374,9 @@ test("finishing can update the source routine or leave it as it was", async ({
   await expect(first.getByLabel("Set 4 weight in lb")).toHaveValue("100");
   await expect(first.getByLabel("Set 4 reps")).toHaveValue("");
   await finish.click();
+  await expect(prompt.getByRole("listitem")).toHaveText([
+    "Added Weighted plank at position 4",
+  ]);
   await expect(save).not.toBeChecked();
   await save.check();
   await prompt.getByRole("button", { name: "Cancel" }).click();
@@ -328,6 +397,9 @@ test("finishing can update the source routine or leave it as it was", async ({
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(plank).toHaveCount(0);
   await finish.click();
+  await expect(prompt.getByRole("listitem")).toHaveText([
+    "Removed Weighted plank from position 4",
+  ]);
   await prompt
     .getByRole("button", { name: "Finish workout", exact: true })
     .click();
@@ -396,6 +468,7 @@ test("logs suggested and manual sets offline, restores drafts, resumes hidden ex
   await expect(
     page.getByRole("dialog", { name: "Finish workout?" }),
   ).toContainText("Entries in unfinished sets will be discarded.");
+  await expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(0);
   await page
     .getByRole("dialog", { name: "Finish workout?" })
     .getByRole("button", { name: "Finish workout", exact: true })

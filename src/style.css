@@ -999,6 +999,13 @@ strong {
   gap: 9px;
   min-height: 54px;
 }
+.set-row:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.set-row:disabled button {
+  opacity: 1;
+}
 .row-head {
   font-size: 0.8rem;
   color: var(--sub);
@@ -1235,6 +1242,7 @@ form label,
   display: grid;
   gap: 6px;
 }
+fieldset.set-row,
 .tracking-field {
   min-width: 0;
   margin: 0;
@@ -1305,14 +1313,28 @@ form label,
   margin-top: 1rem;
 }
 .routine-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  cursor: pointer;
   overflow-wrap: anywhere;
+}
+.routine-choice label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  cursor: pointer;
+}
+.routine-choice ul {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: calc(20px + 0.65rem);
+  color: var(--sub);
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+.routine-choice li::marker {
+  color: var(--teal);
 }
 .routine-choice input {
   flex: none;

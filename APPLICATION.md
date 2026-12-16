@@ -107,7 +107,8 @@ A routine is a reusable template for populating the workout screen. For example,
 - Duplicate an existing routine, including its exercise order.
 - Delete routines without deleting exercises or recorded exercise history.
 - Select a routine to start a workout.
-- When finishing a workout started from a regular routine, offer to update that routine with the workout's list of exercises in order. When finishing a workout started empty or from a combo, offer to save it as a new regular routine. Either choice is optional.
+- When finishing or switching workouts, compare the changes that saving would make to the current routine. Show the optional update checkbox only when the exercise list, order, superset membership, or superset rest choices would change. List those changes in the dialog before the user decides. Logging sets and hiding exercises for this session do not change the routine.
+- When the workout started empty, came from a combo, or its source routine has been deleted, offer to save it as a new regular routine.
 
 Starting a routine creates a new workout with one occurrence per unarchived entry, in template order. Each occurrence gets a new ID. The routine editor flags archived entries. Starting the routine skips those entries and preserves the template, even when every entry is archived. Editing a template is a separate, explicit operation.
 
@@ -156,7 +157,7 @@ The overview displays each visible exercise occurrence in workout order with the
 - Controls to reorder or remove the exercise from the current workout.
 - A way to collapse and expand finished exercises to reduce scrolling.
 
-Each set row shows its set number, weight input, reps or duration input, and a tappable completion checkbox/button. Set numbering starts at 1 for each occurrence. Moving an occurrence moves all its rows together.
+Each set row shows its set number, weight, reps or duration, and a completion button. Set numbering starts at 1 for each occurrence. The first unfinished set is current. Later unfinished sets stay visible at reduced opacity with all controls disabled. Completing or removing the current set enables the next one. Undoing a completion makes the earliest unfinished set current again. Moving an occurrence moves all its rows together.
 
 The workout screen must support fast one-handed use on a phone: large tap targets, readable inputs, an appropriate numeric keyboard, and little unnecessary navigation.
 
@@ -164,7 +165,7 @@ The workout screen must support fast one-handed use on a phone: large tap target
 
 - Create rows from 1 through the highest recorded set number in the performance selected in section 6.4. If only sets 1 and 3 were completed, show three rows. Row 2 suggests the weight from set 3 and leaves reps or duration blank.
 - Start with one blank row when the exercise has no matching history.
-- A user can add or remove rows on the current workout at any time, without altering the routine template.
+- A user can add rows at any time or remove the current unfinished row without altering the routine template.
 
 ### 6.4 Prior performance values (critical)
 
@@ -205,7 +206,7 @@ A set can be completed in either of two ways:
 1. **Tap the completion checkbox/button.** Accept the explicitly entered value for each field where provided, otherwise accept its displayed default. If both effective values are valid, mark the set completed and record it.
 2. **Enter reps or seconds.** After a 750 ms pause in typing, a positive whole number completes the set using the displayed weight, or zero if the weight is blank. Pressing Enter or leaving the row completes it immediately. Moving to the weight field cancels the delay so the user can finish editing the row.
 
-Each unfinished timed set also has a **Start stopwatch** button. Starting it opens a fullscreen stopwatch with the exercise name, set number, and elapsed time. **Stop stopwatch** returns to the workout and fills the seconds field with whole seconds, with a minimum of one. The duration stays editable until the set is completed. The running stopwatch and its result survive navigation and reloads on the same device.
+Each timed exercise shows one **Start stopwatch** button on its first unfinished set. In a superset, the button appears only on the exercise’s unfinished set in the active round. Starting it opens a fullscreen stopwatch with the exercise name, set number, and elapsed time. **Stop stopwatch** returns to the workout and fills that set’s seconds field with whole seconds, with a minimum of one. The duration stays editable until the set is completed. The running stopwatch and its result survive navigation and reloads on the same device.
 
 A historical placeholder alone never triggers automatic completion. Show a validation error when the user taps completion with invalid values or a missing rep count or duration.
 
@@ -222,7 +223,7 @@ Completing the same row twice, rapid tapping, re-rendering, or retrying synchron
 ### 6.6 Adding, removing, undoing, and editing
 
 - Add more set rows during a workout.
-- Remove a not-yet-completed set row. Removing, undoing, or deleting a set preserves the numbers of the other recorded sets.
+- Remove the current unfinished set row. Removing, undoing, or deleting a set preserves the numbers of the other recorded sets.
 - Undo a completed set; this must explicitly reverse/remove that set's history record (or cancel its queued write), restore the editable row, and avoid leaving a duplicate when the row is completed again.
 - Allow correcting the weight or reps/duration of a completed set, updating the existing record rather than creating a new one.
 - Reorder occurrences with their IDs and sets intact.
@@ -258,7 +259,7 @@ The first-use default is 90 seconds. The user can change it in Settings.
 
 In the routine editor or active workout, **Create superset** groups two or more exercise occurrences into one card. Choose exercises already in the list or add them from the library. Each round has one set per exercise. The initial round count uses the highest set number from any member’s matching history and defaults to one.
 
-The focused view shows all rounds together and marks the first unfinished set **Up next**. The overview shows one round at a time, advances after a completed round and keeps the final round visible when complete. In both views, **Add round** appends a round for all members and earlier sets remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets.
+The focused view shows all rounds together and marks the first unfinished set **Up next**. Only the first unfinished round accepts new sets. The overview shows one round at a time, advances after a completed round and keeps the final round visible when complete. Previewing a later round leaves its sets dimmed and disabled. In both views, **Add round** appends a round for all members and earlier sets remain available for corrections. Moving the card moves its members together. Editing or ungrouping preserves their sets.
 
 A superset’s **Rest after** defaults to the first exercise in each round. Choose another member or **Off** in the superset editor. Only the chosen member starts rest, using its exercise-specific duration or the global default. Logging the other members leaves the current countdown running. The grouping and rest choice carry over when resuming a workout, saving it as a routine, or duplicating a routine.
 

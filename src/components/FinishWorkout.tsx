@@ -1,6 +1,9 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { setId } from "../data/model";
-import type { RoutineChoice } from "../data/workout-routine";
+import {
+  type RoutineChoice,
+  workoutRoutineChanges,
+} from "../data/workout-routine";
 import { Modal, useUI } from "./shared";
 
 export interface FinishPrompt {
@@ -17,12 +20,22 @@ export function FinishWorkout({
   onClose: () => void;
 }) {
   const { s } = useUI();
-  const [save, setSave] = useState(false),
+  const [selected, setSelected] = useState<string | null>(null),
     [name, setName] = useState(""),
     [busy, setBusy] = useState(false);
   const w = s.data.workouts[prompt.workoutId],
     source = w?.routine_id ? s.data.routines[w.routine_id] : undefined,
     routine = source?.is_combo ? undefined : source;
+  const changes = useMemo(
+    () =>
+      routine
+        ? workoutRoutineChanges(s.data, prompt.workoutId, routine.id)
+        : [],
+    [s.data, prompt.workoutId, routine],
+  );
+  // A sync can change the offer while the dialog is open.
+  const offer = routine ? JSON.stringify([routine.id, changes]) : "create";
+  const save = selected === offer;
   useEffect(() => {
     if (s.local.active !== prompt.workoutId) onClose();
   }, [s.local.active, prompt.workoutId, onClose]);
@@ -59,25 +72,39 @@ export function FinishWorkout({
       onClose={onClose}
     >
       <form className="finish-form" onSubmit={submit}>
-        <label className="routine-choice">
-          <input
-            type="checkbox"
-            checked={save}
-            onChange={(e) => setSave(e.target.checked)}
-          />
-          <span>
-            <strong>
-              {routine
-                ? `Update “${routine.name}” with this workout`
-                : "Save this workout as a new routine"}
-            </strong>
-            <small>
-              {source?.is_combo
-                ? "Save a separate copy of these exercises. Your combo and its linked routines will stay unchanged."
-                : "Reuse these exercises in this order."}
-            </small>
-          </span>
-        </label>
+        {(!routine || changes.length > 0) && (
+          <div className="routine-choice">
+            <label>
+              <input
+                type="checkbox"
+                checked={save}
+                onChange={(e) => setSelected(e.target.checked ? offer : null)}
+                aria-describedby={routine ? "routine-changes" : undefined}
+              />
+              <span>
+                <strong>
+                  {routine
+                    ? `Update “${routine.name}” with this workout`
+                    : "Save this workout as a new routine"}
+                </strong>
+                {!routine && (
+                  <small>
+                    {source?.is_combo
+                      ? "Save a separate copy of these exercises. Your combo and its linked routines will stay unchanged."
+                      : "Reuse these exercises in this order."}
+                  </small>
+                )}
+              </span>
+            </label>
+            {routine && (
+              <ul id="routine-changes" aria-label="Routine changes">
+                {changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         {save && !routine && (
           <label>
             Routine name

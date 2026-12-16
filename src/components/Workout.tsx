@@ -107,12 +107,14 @@ export function TimerBar() {
 function DraftRow({
   o,
   n,
+  current,
   draft,
   tracking,
   inRound,
 }: {
   o: Occurrence;
   n: number;
+  current: boolean;
   draft: Draft;
   tracking: "timed" | "reps";
   inRound: boolean;
@@ -128,8 +130,9 @@ function DraftRow({
     completeButton = useRef<HTMLButtonElement>(null);
   const pendingCompletion = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
+    if (!current) return;
     return () => window.clearTimeout(pendingCompletion.current);
-  }, []);
+  }, [current]);
   useLayoutEffect(() => {
     if (draft.weight === undefined && weightInput.current)
       weightInput.current.value = suggested;
@@ -153,7 +156,7 @@ function DraftRow({
     });
   }
   const commit = (manual: boolean) => {
-    if (startedAt !== undefined) return;
+    if (!current || startedAt !== undefined) return;
     unlockAudio();
     const weight = weightInput.current?.value;
     void store
@@ -177,7 +180,7 @@ function DraftRow({
       commit(false);
   }
   return (
-    <div className="set-row">
+    <fieldset className="set-row" aria-label={`Set ${n}`} disabled={!current}>
       {!inRound && <b className="set-num">{n}</b>}
       <input
         aria-label={`Set ${n} weight in ${unit}`}
@@ -252,7 +255,7 @@ function DraftRow({
           <Trash2 />
         </button>
       )}
-      {tracking === "timed" && (
+      {tracking === "timed" && current && (
         <button
           type="button"
           className="set-stopwatch"
@@ -264,16 +267,18 @@ function DraftRow({
           <Timer size={16} /> Start stopwatch
         </button>
       )}
-    </div>
+    </fieldset>
   );
 }
 function SetRow({
   o,
   n,
+  current,
   inRound = false,
 }: {
   o: Occurrence;
   n: number;
+  current: boolean;
   inRound?: boolean;
 }) {
   const { s, ask, run } = useUI();
@@ -295,6 +300,7 @@ function SetRow({
         key={`${n}-${unit}`}
         o={o}
         n={n}
+        current={current}
         draft={draft}
         tracking={view.tracking}
         inRound={inRound}
@@ -366,6 +372,7 @@ export function SetTable({ o, nums }: { o: Occurrence; nums?: number[] }) {
   const view = getSection(s, o.id);
   const unit = prefs(s).unit;
   const numbers = nums ?? setNumbers(view, sets(s.data, o.id));
+  const current = numbers.find((n) => !s.data.completed_sets[setId(o.id, n)]);
   return (
     <div className="set-table">
       <div className="set-row row-head">
@@ -376,7 +383,7 @@ export function SetTable({ o, nums }: { o: Occurrence; nums?: number[] }) {
         <span />
       </div>
       {numbers.map((n) => (
-        <SetRow key={n} o={o} n={n} />
+        <SetRow key={n} o={o} n={n} current={n === current} />
       ))}
       <button
         type="button"
@@ -558,8 +565,7 @@ function SupersetCard({
   const rounds = focused
     ? Array.from({ length: last }, (_, i) => i + 1)
     : [selected];
-  const activeRound = focused ? current : selected;
-  const next = completed.findIndex((done) => !done.has(activeRound));
+  const next = completed.findIndex((done) => !done.has(current));
   const sharedLabels =
     focused &&
     visible.every(
@@ -581,7 +587,6 @@ function SupersetCard({
   const trigger = restMember(members);
   const navigate = (n: number) => setReview(n === current ? null : n);
   async function addRound() {
-    let added: number | undefined;
     const saved = await run((f) => {
       const { workout_id, superset_id } = members[0];
       if (f.local.active !== workout_id) return;
@@ -590,10 +595,9 @@ function SupersetCard({
       );
       if (group.length < 2) return;
       const plan = supersetRounds(f, group);
-      added = plan.last + 1;
-      for (const o of plan.visible) addSetRow(f, o.id, added);
+      for (const o of plan.visible) addSetRow(f, o.id, plan.last + 1);
     }, false);
-    if (!focused && saved && added !== undefined) navigate(added);
+    if (!focused && saved) setReview(null);
   }
   return (
     <article className="exercise-card superset-card" aria-label="Superset">
@@ -673,7 +677,8 @@ function SupersetCard({
               )}
               {visible.map((o, i) => {
                 const e = s.data.exercises[o.exercise_id];
-                const upNext = round === activeRound && i === next;
+                const upNext = round === current && i === next;
+                const future = round > current && !completed[i].has(round);
                 return (
                   <section
                     className={`round-member${upNext ? " next-member" : ""}`}
@@ -682,7 +687,11 @@ function SupersetCard({
                   >
                     <div className="round-info">
                       <div className="round-name">
-                        <button type="button" onClick={() => detail(e.id)}>
+                        <button
+                          type="button"
+                          disabled={future}
+                          onClick={() => detail(e.id)}
+                        >
                           {e.name}
                         </button>
                         {upNext && <small>Up next</small>}
@@ -690,7 +699,12 @@ function SupersetCard({
                       {e.subtitle && <small>{e.subtitle}</small>}
                     </div>
                     {!sharedLabels && labels(o.id)}
-                    <SetRow o={o} n={round} inRound />
+                    <SetRow
+                      o={o}
+                      n={round}
+                      current={round === current}
+                      inRound
+                    />
                   </section>
                 );
               })}
