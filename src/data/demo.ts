@@ -21,7 +21,7 @@ export function seedDemo(s: SessionData) {
   for (const e of exercises) s.data.exercises[e.id] = e;
   const create = (name: string, indexes: number[]) => {
     const id = ids();
-    s.data.routines[id] = { id, name };
+    s.data.routines[id] = { id, name, is_combo: false };
     indexes.forEach((idx, i) => {
       const eid = ids();
       s.data.routine_entries[eid] = {

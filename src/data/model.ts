@@ -6,6 +6,7 @@ type Tables = Database["public"]["Tables"];
 export type Entity<T extends keyof Tables> = Omit<Tables[T]["Row"], "user_id">;
 export type Exercise = Entity<"exercises">;
 export type Routine = Entity<"routines">;
+export type RoutinePart = Entity<"routine_parts">;
 export type Entry = Entity<"routine_entries">;
 export type Workout = Entity<"workouts">;
 export type Occurrence = Entity<"occurrences">;
@@ -15,6 +16,7 @@ export type Unit = Preferences["unit"];
 export const tables = [
   "exercises",
   "routines",
+  "routine_parts",
   "schedule_days",
   "workouts",
   "routine_entries",
@@ -29,6 +31,7 @@ export function emptyJournal(): Journal {
   return {
     exercises: {},
     routines: {},
+    routine_parts: {},
     schedule_days: {},
     workouts: {},
     routine_entries: {},
@@ -102,8 +105,58 @@ export const ordered = <T extends { rank: number; id: string }>(rows: T[]) =>
   rows.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
 export const entries = (d: Journal, id: string) =>
   ordered(Object.values(d.routine_entries).filter((e) => e.routine_id === id));
+export const routineParts = (d: Journal, id: string) =>
+  ordered(Object.values(d.routine_parts).filter((p) => p.combo_id === id));
+
+export function saveRoutineParts(
+  d: Journal,
+  id: string,
+  initial: RoutinePart[],
+  parts: RoutinePart[],
+) {
+  if (!d.routines[id]?.is_combo || parts.length < 2)
+    throw Error("Choose at least two routines for your combo.");
+  const current = routineParts(d, id);
+  if (
+    current.length !== initial.length ||
+    current.some((part, i) => part.id !== initial[i].id)
+  )
+    throw Error("This combo changed. Reopen it to edit the current order.");
+  for (const part of parts) {
+    const source = d.routines[part.routine_id];
+    if (!source || source.is_combo)
+      throw Error("Choose an available regular routine.");
+  }
+  for (const part of initial) delete d.routine_parts[part.id];
+  for (const [i, part] of parts.entries())
+    d.routine_parts[part.id] = { ...part, combo_id: id, rank: i + 1 };
+}
+
+export function duplicateRoutine(d: Journal, routineId: string) {
+  const routine = d.routines[routineId];
+  if (!routine) throw Error("This routine was deleted.");
+  const id = ids();
+  d.routines[id] = { ...routine, id, name: `${routine.name} (copy)` };
+  for (const part of routineParts(d, routineId)) {
+    const key = ids();
+    d.routine_parts[key] = { ...part, id: key, combo_id: id };
+  }
+  for (const entry of entries(d, routineId)) {
+    const key = ids();
+    d.routine_entries[key] = {
+      ...entry,
+      id: key,
+      routine_id: id,
+      default_sets: null,
+    };
+  }
+  return id;
+}
 export function removeRoutine(d: Journal, id: string) {
   for (const entry of entries(d, id)) delete d.routine_entries[entry.id];
+  for (const part of Object.values(d.routine_parts))
+    if (part.combo_id === id || part.routine_id === id)
+      delete d.routine_parts[part.id];
   for (const plan of Object.values(d.schedule_days))
     if (plan.routine_id === id) delete d.schedule_days[plan.id];
   for (const w of Object.values(d.workouts))
@@ -298,9 +351,18 @@ export function append(
   return id;
 }
 export function routineBlocks(d: Journal, routine: string) {
-  return exerciseBlocks(
-    entries(d, routine).filter(
-      (entry) => !d.exercises[entry.exercise_id].archived,
+  const active = (id: string) =>
+    entries(d, id).filter((entry) => !d.exercises[entry.exercise_id].archived);
+  if (!d.routines[routine]?.is_combo) return exerciseBlocks(active(routine));
+  // Each link has its own namespace, even for repeated or duplicated routines
+  // that share entry or superset IDs. The source templates stay untouched.
+  return routineParts(d, routine).flatMap((part) =>
+    exerciseBlocks(
+      active(part.routine_id).map((entry) => ({
+        ...entry,
+        id: v5(entry.id, part.id),
+        superset_id: entry.superset_id ? v5(entry.superset_id, part.id) : null,
+      })),
     ),
   );
 }
@@ -552,6 +614,7 @@ export const newExercise = (name: string): Exercise => ({
   id: ids(),
   name,
   subtitle: null,
+  muscle_groups: null,
   pt_weekdays: null,
   tracking: "reps",
   notes: "",

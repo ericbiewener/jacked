@@ -14,6 +14,11 @@ import {
   validWeight,
   whole,
 } from "../data/model";
+import {
+  matchesExercise,
+  mergeMuscleGroups,
+  muscleGroups,
+} from "../data/muscle-groups";
 import { ptScheduleLabel } from "../data/pt";
 import { weekdays } from "../data/schedule";
 import { saveImage } from "../data/store";
@@ -21,6 +26,8 @@ import {
   dateLabel,
   Empty,
   Modal,
+  MuscleFilter,
+  MuscleTags,
   SearchBox,
   Thumbnail,
   timeLabel,
@@ -100,6 +107,7 @@ export function ExerciseEditor({
       ? {
           ...exercise,
           subtitle: exercise.subtitle ?? null,
+          muscle_groups: exercise.muscle_groups ?? null,
           pt_weekdays: exercise.pt_weekdays ?? null,
         }
       : newExercise(""),
@@ -149,8 +157,14 @@ export function ExerciseEditor({
           const current = f.data.exercises[e.id];
           if (exercise && current) {
             for (const key of Object.keys(edited) as (keyof Exercise)[]) {
-              if (edited[key] !== initial[key])
-                Object.assign(current, { [key]: edited[key] });
+              if (edited[key] === initial[key]) continue;
+              if (key === "muscle_groups")
+                current[key] = mergeMuscleGroups(
+                  initial[key],
+                  edited[key],
+                  current[key],
+                );
+              else Object.assign(current, { [key]: edited[key] });
             }
           } else f.data.exercises[e.id] = edited;
         })
@@ -202,6 +216,23 @@ export function ExerciseEditor({
             >
               Timed (seconds)
             </button>
+          </div>
+        </fieldset>
+        <fieldset className="tracking-field">
+          <legend>Muscle groups</legend>
+          <div className="muscle-options">
+            {muscleGroups.map(({ name, bit }) => (
+              <button
+                key={bit}
+                type="button"
+                aria-pressed={!!((e.muscle_groups ?? 0) & bit)}
+                onClick={() =>
+                  edit("muscle_groups", (e.muscle_groups ?? 0) ^ bit || null)
+                }
+              >
+                {name}
+              </button>
+            ))}
           </div>
         </fieldset>
         <div className="pt-schedule">
@@ -306,12 +337,13 @@ export function ExerciseEditor({
 export function Library() {
   const { s, detail } = useUI();
   const [q, setQ] = useState(""),
+    [group, setGroup] = useState(0),
     [arch, setArch] = useState(false);
-  const list = Object.values(s.data.exercises)
-    .filter(
-      (e) =>
-        e.archived === arch && e.name.toLowerCase().includes(q.toLowerCase()),
-    )
+  const available = Object.values(s.data.exercises).filter(
+    (e) => e.archived === arch,
+  );
+  const list = available
+    .filter((e) => matchesExercise(e, q, group))
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <>
@@ -333,6 +365,7 @@ export function Library() {
           <Archive aria-hidden="true" />
         </button>
       </div>
+      <MuscleFilter exercises={available} value={group} onChange={setGroup} />
       <div className="panel">
         {list.map((e) => (
           <button
@@ -349,12 +382,13 @@ export function Library() {
                 {e.pt_weekdays != null &&
                   ` · PT · ${ptScheduleLabel(e.pt_weekdays)}`}
               </small>
+              <MuscleTags exercise={e} />
             </span>
           </button>
         ))}
         {!list.length && (
           <Empty>
-            {q
+            {q || group
               ? "No matches."
               : arch
                 ? "No archived exercises."
@@ -406,6 +440,7 @@ export function ExerciseDetail({
           {e.pt_weekdays != null && (
             <small>PT · {ptScheduleLabel(e.pt_weekdays)}</small>
           )}
+          <MuscleTags exercise={e} />
         </span>
       </div>
       {e.notes && <p className="notes">{e.notes}</p>}

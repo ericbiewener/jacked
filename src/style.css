@@ -766,6 +766,25 @@ strong {
   font-weight: 550;
   letter-spacing: -0.045em;
 }
+.combo-sources {
+  margin-top: 10px;
+  color: var(--teal);
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.combo-choices {
+  max-height: 30dvh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.combo-choices .pick {
+  padding: 10px 14px;
+}
+.combo-choices .plus {
+  color: var(--teal);
+}
 .routine-names {
   line-height: 1.55;
   color: var(--sub);
@@ -1238,6 +1257,32 @@ form label,
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
+.muscle-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.muscle-tags {
+  color: var(--teal);
+}
+.muscle-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.muscle-filter button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 99px;
+  background: var(--chip);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.muscle-options button,
 .pt-days button {
   min-height: 44px;
   padding: 0;
@@ -1250,6 +1295,8 @@ form label,
 .pt-days button:first-child {
   grid-column: 1 / -1;
 }
+.muscle-filter button[aria-pressed="true"],
+.muscle-options button[aria-pressed="true"],
 .pt-days button[aria-pressed="true"] {
   background: var(--teal);
   color: var(--ink);

@@ -25,9 +25,11 @@ export function saveWorkoutRoutine(
   if (choice.kind === "create") {
     const name = choice.name.trim();
     if (!name) throw Error("Enter a routine name.");
-    s.data.routines[routineId] = { id: routineId, name };
+    s.data.routines[routineId] = { id: routineId, name, is_combo: false };
   } else if (workout.routine_id !== routineId || !s.data.routines[routineId]) {
     throw Error("The original routine is no longer available.");
+  } else if (s.data.routines[routineId].is_combo) {
+    throw Error("Edit the linked routines to change this combo.");
   }
 
   const template = entries(s.data, routineId);

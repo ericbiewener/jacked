@@ -222,6 +222,10 @@ test("private Data API and two offline devices reconcile records and conflicts",
     });
     await detail.getByRole("button", { name: "Edit exercise" }).click();
     await first.page.getByLabel("Subtitle").fill("Neutral grip");
+    await first.page
+      .getByRole("button", { name: "Chest", exact: true })
+      .click();
+    await first.page.getByRole("button", { name: "Arms", exact: true }).click();
     await first.page.getByRole("switch", { name: /Physical therapy/ }).click();
     await first.page.getByRole("button", { name: "Save exercise" }).click();
     await detail.getByRole("button", { name: "Close dialog" }).click();
@@ -234,7 +238,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await first.page.getByRole("menuitem", { name: "Create superset" }).click();
     const group = first.page.getByRole("dialog", { name: "Create superset" });
     await group
-      .getByRole("button", { name: "Test press", exact: true })
+      .getByRole("button", { name: "Test press Chest · Arms" })
       .click();
     await group
       .getByLabel("Rest after")
@@ -308,6 +312,7 @@ test("private Data API and two offline devices reconcile records and conflicts",
       Object.keys(local.data.intervals),
     );
     expect(remaining.exercises[e.id].subtitle).toBe("Neutral grip");
+    expect(remaining.exercises[e.id].muscle_groups).toBe(5);
     expect(remaining.exercises[e.id].pt_weekdays).toBe(0);
     const [routine] = Object.values(remaining.routines);
     expect(routine.name).toBe("Travel press");
@@ -383,12 +388,80 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .toBe(3);
     await second.page.reload();
     await checkSynced(second.page);
+    await second.page.getByRole("button", { name: "Exercises" }).click();
+    await expect(
+      second.page.getByRole("button", { name: /^Test press/ }),
+    ).toContainText("Chest · Arms");
     await second.page.getByRole("button", { name: "PT", exact: true }).click();
     await expect(second.page.getByText("1 set in PT")).toBeVisible();
     await second.page.getByRole("button", { name: /^Test press/ }).click();
     await expect(
       second.page.locator(".logged .record-value").last(),
     ).toHaveText("15");
+
+    // Create the combo offline. Only the links should sync, even when both
+    // source routines contain the same superset.
+    await first.ctx.setOffline(true);
+    await nav.getByRole("button", { name: "Routines" }).click();
+    await first.page.getByLabel("Manage Travel press").click();
+    await first.page
+      .getByRole("menuitem", { name: "Duplicate routine" })
+      .click();
+    await first.page.getByRole("button", { name: "New routine" }).click();
+    await first.page.getByRole("button", { name: "Combo routine" }).click();
+    await first.page.getByLabel("Routine name").fill("Double press");
+    await first.page
+      .getByRole("button", { name: "Add Travel press", exact: true })
+      .click();
+    await first.page
+      .getByRole("button", { name: "Add Travel press (copy)" })
+      .click();
+    await first.page
+      .getByRole("button", { name: "Save combo routine" })
+      .click();
+    await first.ctx.setOffline(false);
+    await expect
+      .poll(async () => Object.keys((await read()).routine_parts).length)
+      .toBe(2);
+    const synced = await read();
+    const combo = Object.values(synced.routines).find((r) => r.is_combo);
+    expect(combo?.name).toBe("Double press");
+    expect(
+      Object.values(synced.routine_entries).some(
+        (e) => e.routine_id === combo?.id,
+      ),
+    ).toBe(false);
+    expect((await b.client.from("routine_parts").select("*")).data).toEqual([]);
+    const otherCombo = ids();
+    const invalid = await b.client.rpc("write_journal", {
+      expected_owner: b.session.user.id,
+      expected_revision: 0,
+      changes: {
+        routines: { put: [{ id: otherCombo, name: "Other", is_combo: true }] },
+        routine_parts: {
+          put: [
+            {
+              id: ids(),
+              combo_id: otherCombo,
+              routine_id: routine.id,
+              rank: 1,
+            },
+          ],
+        },
+      },
+    });
+    expect(invalid.error?.code).toBe("23503");
+    await second.page.reload();
+    await checkSynced(second.page);
+    await second.page
+      .getByRole("button", { name: "Workout", exact: true })
+      .click();
+    await second.page
+      .getByRole("button", { name: "Start routine “Double press”" })
+      .click();
+    await expect(
+      second.page.getByRole("article", { name: "Superset" }),
+    ).toHaveCount(2);
   } finally {
     for (const ctx of contexts) await ctx.close();
     for (const id of users) await admin.auth.admin.deleteUser(id);

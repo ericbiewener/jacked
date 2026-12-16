@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { type Exercise, runningRestTimer } from "../data/model";
+import { matchesExercise, muscleGroups } from "../data/muscle-groups";
 import { imageBlob, type JournalStore, type Snapshot } from "../data/store";
 import type { FinishPrompt } from "./FinishWorkout";
 export interface UI {
@@ -156,6 +157,55 @@ export function SearchBox({
     </label>
   );
 }
+export function MuscleTags({ exercise }: { exercise: Exercise }) {
+  const groups = exercise.muscle_groups;
+  if (!groups) return null;
+  return (
+    <small className="muscle-tags">
+      {muscleGroups
+        .filter((g) => groups & g.bit)
+        .map((g) => g.name)
+        .join(" · ")}
+    </small>
+  );
+}
+
+export function MuscleFilter({
+  exercises,
+  value,
+  onChange,
+}: {
+  exercises: Exercise[];
+  value: number;
+  onChange: (bit: number) => void;
+}) {
+  // Leave the active filter visible even if its last exercise was just edited.
+  const used = exercises.reduce(
+    (mask, e) => mask | (e.muscle_groups ?? 0),
+    value,
+  );
+  if (!used) return null;
+  return (
+    <fieldset className="muscle-filter" aria-label="Filter by muscle group">
+      <button type="button" aria-pressed={!value} onClick={() => onChange(0)}>
+        All
+      </button>
+      {muscleGroups
+        .filter((g) => used & g.bit)
+        .map(({ name, bit }) => (
+          <button
+            key={bit}
+            type="button"
+            aria-pressed={bit === value}
+            onClick={() => onChange(bit === value ? 0 : bit)}
+          >
+            {name}
+          </button>
+        ))}
+    </fieldset>
+  );
+}
+
 export function Picker({
   title,
   onPick,
@@ -169,10 +219,10 @@ export function Picker({
 }) {
   const { s } = useUI();
   const [query, setQuery] = useState("");
-  const all = Object.values(s.data.exercises)
-    .filter(
-      (e) => !e.archived && e.name.toLowerCase().includes(query.toLowerCase()),
-    )
+  const [group, setGroup] = useState(0);
+  const available = Object.values(s.data.exercises).filter((e) => !e.archived);
+  const all = available
+    .filter((e) => matchesExercise(e, query, group))
     .sort(
       (a, b) =>
         (quick ? (b.quick_added_at ?? 0) - (a.quick_added_at ?? 0) : 0) ||
@@ -185,6 +235,7 @@ export function Picker({
         onChange={setQuery}
         placeholder="Search exercises"
       />
+      <MuscleFilter exercises={available} value={group} onChange={setGroup} />
       <div className="pick-list">
         {all.map((e) => (
           <button
@@ -197,13 +248,14 @@ export function Picker({
             <span>
               <strong>{e.name}</strong>
               <small>{e.tracking === "reps" ? "Repetitions" : "Timed"}</small>
+              <MuscleTags exercise={e} />
             </span>
             <span className="plus">+</span>
           </button>
         ))}
         {!all.length && (
           <p className="empty">
-            {query
+            {query || group
               ? "No matching exercises."
               : "Add an exercise to your library first."}
           </p>

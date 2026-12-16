@@ -57,6 +57,7 @@ export type Database = {
           demo_url: string;
           id: string;
           image_path: string;
+          muscle_groups: number | null;
           name: string;
           notes: string;
           pt_weekdays: number | null;
@@ -72,6 +73,7 @@ export type Database = {
           demo_url?: string;
           id: string;
           image_path?: string;
+          muscle_groups?: number | null;
           name: string;
           notes?: string;
           pt_weekdays?: number | null;
@@ -86,6 +88,7 @@ export type Database = {
           demo_url?: string;
           id?: string;
           image_path?: string;
+          muscle_groups?: number | null;
           name?: string;
           notes?: string;
           pt_weekdays?: number | null;
@@ -244,20 +247,63 @@ export type Database = {
           },
         ];
       };
+      routine_parts: {
+        Row: {
+          combo_id: string;
+          id: string;
+          rank: number;
+          routine_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          combo_id: string;
+          id: string;
+          rank: number;
+          routine_id: string;
+          user_id: string;
+        };
+        Update: {
+          combo_id?: string;
+          id?: string;
+          rank?: number;
+          routine_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "routine_parts_user_id_combo_id_fkey";
+            columns: ["user_id", "combo_id"];
+            isOneToOne: false;
+            referencedRelation: "routines";
+            referencedColumns: ["user_id", "id"];
+          },
+          {
+            foreignKeyName: "routine_parts_user_id_routine_id_fkey";
+            columns: ["user_id", "routine_id"];
+            isOneToOne: false;
+            referencedRelation: "routines";
+            referencedColumns: ["user_id", "id"];
+          },
+        ];
+      };
       routines: {
         Row: {
           id: string;
+          is_combo: boolean;
           name: string;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
           id: string;
+          is_combo?: boolean;
           name: string;
           user_id: string;
         };
         Update: {
           id?: string;
+          is_combo?: boolean;
           name?: string;
           user_id?: string;
         };

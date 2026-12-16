@@ -23,6 +23,7 @@ The app is centered on reusable exercises and routines, with minimal interaction
 | --- | --- | --- |
 | Exercise | Reusable definition of a particular movement, such as bench press or plank. | Supabase |
 | Routine | Named, ordered collection of exercises. | Supabase |
+| Combo routine | Named, ordered list of links to regular routines. | Supabase |
 | Workout | A recorded gym session containing an ordered list of exercise occurrences. It can originate from a routine or start empty. | Supabase, with local offline queue when necessary |
 | Exercise occurrence | One entry in a workout, with its own ID, position, reference to a library exercise, and set rows. The same exercise can appear at multiple positions. | Supabase, with local offline queue when necessary |
 | Current workout screen | Displays the workout's occurrences and holds draft set inputs and interaction state. | Restored locally on reload. Previous workouts can be resumed to add exercises or sets. |
@@ -57,6 +58,7 @@ Users can create and manage their own exercises. Each exercise contains:
 | Image | Optional representative image of the exercise. |
 | Demo video URL | Optional link to a demonstration video. |
 | Tracking type | Either repetitions or timed. Defaults to repetitions. |
+| Muscle groups | Optional tags for Chest, Back, Arms, Legs, Core, and Shoulders. An exercise can have any combination of these tags. |
 | Notes | Optional persistent free-text notes, such as machine settings, seat height, form cues, or grip position. |
 | Rest duration override | Optional exercise-specific rest duration; otherwise inherits the user's global preference. |
 
@@ -84,6 +86,7 @@ Timed exercises, such as planks, still support weight because the movement may b
 
 - Create an exercise.
 - Browse and search the full exercise library.
+- Filter by muscle group in the library, Quick Add, and the routine and superset pickers. Selecting **All** clears the group filter and keeps the current name search.
 - View an exercise's details, notes, image, demo link, and history.
 - Edit an existing exercise.
 - Archive obsolete exercises. Keep their details and history accessible, and exclude them from Quick Add and the picker for new routine entries.
@@ -104,11 +107,19 @@ A routine is a reusable template for populating the workout screen. For example,
 - Duplicate an existing routine, including its exercise order.
 - Delete routines without deleting exercises or recorded exercise history.
 - Select a routine to start a workout.
-- When finishing a workout started from a routine, offer to update that routine with the workout's list of exercises in order. When finishing a workout started empty, offer to save it as a new named routine. Either choice is optional.
+- When finishing a workout started from a regular routine, offer to update that routine with the workout's list of exercises in order. When finishing a workout started empty or from a combo, offer to save it as a new regular routine. Either choice is optional.
 
 Starting a routine creates a new workout with one occurrence per unarchived entry, in template order. Each occurrence gets a new ID. The routine editor flags archived entries. Starting the routine skips those entries and preserves the template, even when every entry is archived. Editing a template is a separate, explicit operation.
 
 Routine count and exercise count should not be artificially limited.
+
+### Combo routines
+
+In **Routines → + → Combo routine**, name the combo and add at least two regular routines in the order you want to perform them. You can repeat a routine, move it up or down, or remove it. You can also create or select a combo when planning a day.
+
+The combo stores only links. Editing a linked routine updates the preview and future workouts, including scheduled workouts. Each repetition keeps its own exercises, supersets, and rest choices. Workouts already started keep their original order and sets.
+
+Duplicating a combo creates a new list of links to the same routines. Deleting a combo leaves its sources intact. Deleting a source removes its links from every combo after the confirmation names the affected combos.
 
 ## 6. Current workout
 
@@ -351,7 +362,7 @@ The exact navigation and visual design are open to implementation, but the follo
 | --- | --- |
 | Sign in | Google authentication. |
 | Routines | List, create, edit, duplicate, delete, select routine, start empty workout. |
-| Routine editor | Select, reorder, and remove exercises. |
+| Routine editor | Select, reorder, and remove exercises or, for a combo, linked routines. |
 | Workout | Ordered exercise entries, set inputs and completion, reordering, Quick Add, timer. |
 | Saved workouts | Find and resume a previous workout, including a workout with zero sets. |
 | Exercise library | Browse/search exercises and open exercise creation or editing. |
@@ -367,8 +378,9 @@ This is a logical model, not a required SQL schema. Choose appropriate data type
 
 | Entity/table | Illustrative fields |
 | --- | --- |
-| exercises | id, user_id, name, subtitle, image reference, demo_url, tracking_type, notes, rest_seconds_override, last_quick_added_at, archived_at |
-| routines | id, user_id, name |
+| exercises | id, user_id, name, subtitle, image reference, demo_url, tracking_type, muscle_groups, notes, rest_seconds_override, last_quick_added_at, archived_at |
+| routines | id, user_id, name, is_combo |
+| routine_parts | id, user_id, combo_id, routine_id, rank |
 | routine_exercises | id, routine_id, exercise_id, position |
 | workouts | id, user_id, started_at (original start), ended_at (latest close, nullable while active), duration_seconds (cumulative active time), originating_routine_id (nullable) |
 | workout_intervals | id, workout_id, started_at, ended_at (nullable until this interval is closed) |

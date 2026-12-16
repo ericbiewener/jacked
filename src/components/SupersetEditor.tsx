@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { ids } from "../data/model";
+import { matchesExercise } from "../data/muscle-groups";
 import {
   exerciseBlocks,
   restMember,
@@ -8,7 +9,7 @@ import {
   type SupersetEntry,
   type SupersetMember,
 } from "../data/supersets";
-import { Modal, SearchBox, useUI } from "./shared";
+import { Modal, MuscleFilter, MuscleTags, SearchBox, useUI } from "./shared";
 
 export function SupersetEditor<T extends SupersetEntry>({
   initial,
@@ -33,11 +34,11 @@ export function SupersetEditor<T extends SupersetEntry>({
   );
   const [choosing, setChoosing] = useState(!editing);
   const [query, setQuery] = useState("");
+  const [group, setGroup] = useState(0);
   const [busy, setBusy] = useState(false);
   const name = (member: SupersetMember) =>
     s.data.exercises[member.exercise_id].name;
-  const matches = (text: string) =>
-    text.toLowerCase().includes(query.trim().toLowerCase());
+  const exercises = Object.values(s.data.exercises).filter((e) => !e.archived);
   const available = exerciseBlocks(rows)
     .filter(
       (block) =>
@@ -45,15 +46,18 @@ export function SupersetEditor<T extends SupersetEntry>({
     )
     .flat()
     .filter(
-      (row) => !members.some((m) => m.id === row.id) && matches(name(row)),
+      (row) =>
+        !members.some((m) => m.id === row.id) &&
+        matchesExercise(s.data.exercises[row.exercise_id], query, group),
     );
-  const library = Object.values(s.data.exercises)
-    .filter((exercise) => !exercise.archived && matches(exercise.name))
+  const library = exercises
+    .filter((exercise) => matchesExercise(exercise, query, group))
     .sort((a, b) => a.name.localeCompare(b.name));
   function pick(member: SupersetMember) {
     setMembers([...members, member]);
     setChoosing(false);
     setQuery("");
+    setGroup(0);
   }
   function remove(id: string) {
     const next = members.filter((m) => m.id !== id);
@@ -125,6 +129,11 @@ export function SupersetEditor<T extends SupersetEntry>({
               onChange={setQuery}
               placeholder="Find an exercise"
             />
+            <MuscleFilter
+              exercises={exercises}
+              value={group}
+              onChange={setGroup}
+            />
             <div className="superset-choices">
               {!!available.length && <h3>In this {source}</h3>}
               {available.map((row) => (
@@ -147,7 +156,11 @@ export function SupersetEditor<T extends SupersetEntry>({
                     pick({ id: ids(), exercise_id: e.id, fromLibrary: true })
                   }
                 >
-                  {e.name} <Plus size={16} />
+                  <span>
+                    {e.name}
+                    <MuscleTags exercise={e} />
+                  </span>{" "}
+                  <Plus size={16} />
                 </button>
               ))}
               {!library.length && <small>No matching exercises.</small>}

@@ -1,11 +1,17 @@
 import { ArrowDown, ArrowUp, Play, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
+  duplicateRoutine,
   type Entry,
   entries,
   ids,
+  move,
   type Routine,
+  type RoutinePart,
   removeRoutine,
+  routineBlocks,
+  routineParts,
+  saveRoutineParts,
 } from "../data/model";
 import {
   applySupersetEdit,
@@ -17,6 +23,139 @@ import { SupersetEditor } from "./SupersetEditor";
 import { Empty, Menu, Modal, Picker, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
 
+function OrderButtons({
+  index,
+  count,
+  label,
+  moveBy,
+  remove,
+}: {
+  index: number;
+  count: number;
+  label: string;
+  moveBy: (by: number) => void;
+  remove?: () => void;
+}) {
+  return (
+    <div className="entry-tools">
+      <button
+        type="button"
+        className="icon"
+        disabled={index === 0}
+        aria-label={`Move ${label} up`}
+        onClick={() => moveBy(-1)}
+      >
+        <ArrowUp />
+      </button>
+      <button
+        type="button"
+        className="icon"
+        disabled={index === count - 1}
+        aria-label={`Move ${label} down`}
+        onClick={() => moveBy(1)}
+      >
+        <ArrowDown />
+      </button>
+      {remove && (
+        <button
+          type="button"
+          className="icon"
+          aria-label="Remove routine entry"
+          onClick={remove}
+        >
+          <Trash2 />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ComboOrder({
+  comboId,
+  parts,
+  setParts,
+}: {
+  comboId: string;
+  parts: RoutinePart[];
+  setParts: (parts: RoutinePart[]) => void;
+}) {
+  const { s } = useUI();
+  const choices = Object.values(s.data.routines)
+    .filter((r) => !r.is_combo)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <>
+      <div>
+        <h3>Routine order</h3>
+        <small>
+          Add at least two routines. Changes to each routine appear in this
+          combo automatically.
+        </small>
+      </div>
+      {parts.map((part, i) => {
+        const name =
+          s.data.routines[part.routine_id]?.name ?? "Deleted routine";
+        return (
+          <fieldset
+            className="editor-entry"
+            key={part.id}
+            aria-label={`Routine ${i + 1}: ${name}`}
+          >
+            <div className="entry-name">
+              <b>{i + 1}</b>
+              <strong>{name}</strong>
+            </div>
+            <OrderButtons
+              index={i}
+              count={parts.length}
+              label={name}
+              moveBy={(by) => {
+                const next = structuredClone(parts);
+                move(next, part.id, by);
+                setParts(next);
+              }}
+              remove={() => setParts(parts.filter((p) => p.id !== part.id))}
+            />
+          </fieldset>
+        );
+      })}
+      {choices.length ? (
+        <div className="combo-choices">
+          {choices.map((r) => (
+            <button
+              type="button"
+              className="pick"
+              key={r.id}
+              aria-label={`Add ${r.name}`}
+              onClick={() =>
+                setParts([
+                  ...parts,
+                  {
+                    id: ids(),
+                    combo_id: comboId,
+                    routine_id: r.id,
+                    rank: parts.length + 1,
+                  },
+                ])
+              }
+            >
+              <span>
+                <strong>{r.name}</strong>
+                <small>
+                  {routineBlocks(s.data, r.id).flat().length} exercises
+                </small>
+              </span>
+              <Plus className="plus" size={20} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <Empty>Create a regular routine first to use it in a combo.</Empty>
+      )}
+    </>
+  );
+}
+
 export function RoutineEditor({
   routine,
   onClose,
@@ -26,6 +165,9 @@ export function RoutineEditor({
 }) {
   const { s, run } = useUI(),
     [id] = useState(() => routine?.id ?? ids()),
+    [combo, setCombo] = useState(routine?.is_combo ?? false),
+    [initialParts] = useState(() => routineParts(s.data, id)),
+    [parts, setParts] = useState(initialParts),
     [name, setName] = useState(routine?.name ?? "");
   const [initial] = useState(() => structuredClone(entries(s.data, id))),
     [rows, setRows] = useState(initial),
@@ -43,7 +185,11 @@ export function RoutineEditor({
         if (routine && !f.data.routines[id])
           throw Error("This routine was deleted.");
         if (!routine || name.trim() !== routine.name)
-          f.data.routines[id] = { id, name: name.trim() };
+          f.data.routines[id] = { id, name: name.trim(), is_combo: combo };
+        if (combo) {
+          saveRoutineParts(f.data, id, initialParts, parts);
+          return;
+        }
         for (const old of initial)
           if (!rows.some((r) => r.id === old.id))
             delete f.data.routine_entries[old.id];
@@ -84,104 +230,116 @@ export function RoutineEditor({
   return (
     <Modal title={routine ? "Edit routine" : "New routine"} onClose={onClose}>
       <form onSubmit={save}>
+        {!routine && (
+          <fieldset className="tracking-field">
+            <legend>Routine type</legend>
+            <div className="seg">
+              <button
+                type="button"
+                aria-pressed={!combo}
+                onClick={() => setCombo(false)}
+              >
+                Exercises
+              </button>
+              <button
+                type="button"
+                aria-pressed={combo}
+                onClick={() => setCombo(true)}
+              >
+                Combo routine
+              </button>
+            </div>
+          </fieldset>
+        )}
         <label>
           Routine name
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            placeholder="e.g. Upper body"
+            placeholder={combo ? "e.g. Full body" : "e.g. Upper body"}
           />
         </label>
-        <h3>Exercise order</h3>
-        {blocks.map((block, i) => {
-          const r = block[0],
-            grouped = block.length > 1;
-          const trigger = grouped && restMember(block);
-          return (
-            <fieldset
-              className="editor-entry"
-              key={r.id}
-              aria-label={
-                grouped
-                  ? "Superset"
-                  : `Exercise ${i + 1}: ${s.data.exercises[r.exercise_id]?.name}`
-              }
-            >
-              <div className="entry-name">
-                <b>{i + 1}</b>
-                <span>
-                  {grouped && <strong>Superset</strong>}
-                  {block.map((entry) => (
-                    <span className="entry-exercise" key={entry.id}>
-                      {s.data.exercises[entry.exercise_id]?.name}
-                      {s.data.exercises[entry.exercise_id]?.archived && (
-                        <small>Archived</small>
-                      )}
+        {combo ? (
+          <ComboOrder comboId={id} parts={parts} setParts={setParts} />
+        ) : (
+          <>
+            <h3>Exercise order</h3>
+            {blocks.map((block, i) => {
+              const r = block[0],
+                grouped = block.length > 1;
+              const trigger = grouped && restMember(block);
+              return (
+                <fieldset
+                  className="editor-entry"
+                  key={r.id}
+                  aria-label={
+                    grouped
+                      ? "Superset"
+                      : `Exercise ${i + 1}: ${s.data.exercises[r.exercise_id]?.name}`
+                  }
+                >
+                  <div className="entry-name">
+                    <b>{i + 1}</b>
+                    <span>
+                      {grouped && <strong>Superset</strong>}
+                      {block.map((entry) => (
+                        <span className="entry-exercise" key={entry.id}>
+                          {s.data.exercises[entry.exercise_id]?.name}
+                          {s.data.exercises[entry.exercise_id]?.archived && (
+                            <small>Archived</small>
+                          )}
+                        </span>
+                      ))}
                     </span>
-                  ))}
-                </span>
-              </div>
-              <div className="entry-tools">
-                <button
-                  type="button"
-                  className="icon"
-                  disabled={!i}
-                  aria-label="Move exercise up"
-                  onClick={() => shift(r, blocks[i - 1][0])}
-                >
-                  <ArrowUp />
-                </button>
-                <button
-                  type="button"
-                  className="icon"
-                  disabled={i === blocks.length - 1}
-                  aria-label="Move exercise down"
-                  onClick={() => shift(r, blocks[i + 1][0])}
-                >
-                  <ArrowDown />
-                </button>
-                {!grouped && (
-                  <button
-                    type="button"
-                    className="icon"
-                    aria-label="Remove routine entry"
-                    onClick={() => setRows(rows.filter((x) => x.id !== r.id))}
-                  >
-                    <Trash2 />
-                  </button>
-                )}
-              </div>
-              <div className="entry-options">
-                {grouped && (
-                  <small>
-                    {trigger
-                      ? `Rest after ${s.data.exercises[trigger.exercise_id].name}`
-                      : "Rest off"}
-                  </small>
-                )}
-                <button
-                  type="button"
-                  className="text-link"
-                  onClick={() => setGroup(block)}
-                >
-                  {grouped ? "Edit superset" : "Create superset"}
-                </button>
-              </div>
-            </fieldset>
-          );
-        })}
-        <button
-          type="button"
-          className="btn dashed"
-          onClick={() => setPick(true)}
-        >
-          <Plus />
-          Add exercise
-        </button>
+                  </div>
+                  <OrderButtons
+                    index={i}
+                    count={blocks.length}
+                    label="exercise"
+                    moveBy={(by) => shift(r, blocks[i + by][0])}
+                    remove={
+                      grouped
+                        ? undefined
+                        : () => setRows(rows.filter((x) => x.id !== r.id))
+                    }
+                  />
+                  <div className="entry-options">
+                    {grouped && (
+                      <small>
+                        {trigger
+                          ? `Rest after ${s.data.exercises[trigger.exercise_id].name}`
+                          : "Rest off"}
+                      </small>
+                    )}
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => setGroup(block)}
+                    >
+                      {grouped ? "Edit superset" : "Create superset"}
+                    </button>
+                  </div>
+                </fieldset>
+              );
+            })}
+            <button
+              type="button"
+              className="btn dashed"
+              onClick={() => setPick(true)}
+            >
+              <Plus />
+              Add exercise
+            </button>
+          </>
+        )}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" className="btn primary">
-          Save routine
+        <button
+          type="submit"
+          className="btn primary"
+          disabled={combo && parts.length < 2}
+        >
+          {combo ? "Save combo routine" : "Save routine"}
         </button>
       </form>
       {group && (
@@ -217,26 +375,20 @@ export function Routines() {
   const { s, run, ask } = useUI(),
     actions = useWorkoutActions(),
     [edit, setEdit] = useState<Routine | null>(null);
-  async function duplicate(r: Routine) {
-    await run((f) => {
-      const id = ids();
-      f.data.routines[id] = { id, name: `${r.name} (copy)` };
-      for (const entry of entries(f.data, r.id)) {
-        const key = ids();
-        f.data.routine_entries[key] = {
-          ...entry,
-          id: key,
-          routine_id: id,
-          default_sets: null,
-        };
-      }
-    });
-  }
   async function remove(r: Routine) {
+    const combos = new Set(
+      Object.values(s.data.routine_parts)
+        .filter((p) => p.routine_id === r.id)
+        .map((p) => p.combo_id),
+    );
+    const linked = [...combos]
+      .map((id) => `“${s.data.routines[id].name}”`)
+      .join(", ");
+    const impact = linked ? ` This will also remove it from ${linked}.` : "";
     if (
       await ask(
         "Delete routine?",
-        `Remove “${r.name}” from your routines? Your exercises and saved workouts will stay in your journal.`,
+        `Remove “${r.name}” from your routines?${impact} Your exercises and saved workouts will stay in your journal.`,
         "Delete routine",
       )
     )
@@ -249,7 +401,8 @@ export function Routines() {
     <>
       <div className="routine-grid">
         {list.map((r) => {
-          const es = entries(s.data, r.id);
+          const blocks = routineBlocks(s.data, r.id);
+          const links = r.is_combo && routineParts(s.data, r.id);
           return (
             <article className="routine-card" key={r.id}>
               <div className="split">
@@ -260,15 +413,26 @@ export function Routines() {
                     { text: "Edit routine", action: () => setEdit(r) },
                     {
                       text: "Duplicate routine",
-                      action: () => void duplicate(r),
+                      action: () =>
+                        void run((f) => duplicateRoutine(f.data, r.id)),
                     },
                     { text: "Delete routine", action: () => void remove(r) },
                   ]}
                 />
               </div>
-              <small>{es.length} exercises</small>
+              <small>
+                {r.is_combo && "Combo · "}
+                {blocks.flat().length} exercises
+              </small>
+              {links && (
+                <div className="combo-sources">
+                  {links
+                    .map((part) => s.data.routines[part.routine_id].name)
+                    .join(" → ") || "No linked routines"}
+                </div>
+              )}
               <div className="routine-names">
-                {exerciseBlocks(es)
+                {blocks
                   .map((block) =>
                     block
                       .map((e) => s.data.exercises[e.exercise_id]?.name)

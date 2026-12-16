@@ -24,11 +24,11 @@ import {
   type Draft,
   displayWeight,
   elapsed,
-  entries,
   getSection,
   type Occurrence,
   occurrences,
   prefs,
+  routineBlocks,
   runningRestTimer,
   type Section,
   type SessionData,
@@ -699,7 +699,10 @@ export function WorkoutView() {
               <Layers aria-hidden="true" />
               <span className="flex-grow">
                 <strong>{r.name}</strong>
-                <small>{entries(s.data, r.id).length} exercises</small>
+                <small>
+                  {r.is_combo && "Combo · "}
+                  {routineBlocks(s.data, r.id).flat().length} exercises
+                </small>
               </span>
               <button
                 type="button"

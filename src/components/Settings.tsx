@@ -69,6 +69,20 @@ export function Settings({
     }
   }
   function conflictLabel(c: Conflict) {
+    if (c.table === "routine_parts") {
+      const part = s.data.routine_parts[c.id] ?? s.base.routine_parts[c.id];
+      if (part) {
+        const combo = s.data.routines[part.combo_id];
+        const source = s.data.routines[part.routine_id];
+        if (combo && source)
+          return `${combo.name} · Position of ${source.name}`;
+      }
+    }
+    if (c.table === "routines") {
+      const routine = s.data.routines[c.id] ?? s.base.routines[c.id];
+      if (routine)
+        return `${routine.is_combo ? "Combo routine" : "Routine"} · ${routine.name}`;
+    }
     if (c.table === "exercises" && c.field === "pt_weekdays")
       return `${s.data.exercises[c.id].name} · PT schedule`;
     if (c.table === "schedule_days") {
@@ -116,6 +130,12 @@ export function Settings({
   }
   function describeVersion(c: Conflict, side: "mine" | "theirs") {
     const value = c[side];
+    if (c.table === "routine_parts")
+      return value === null
+        ? "Remove from combo"
+        : `Position ${typeof value === "object" ? value.rank : value}`;
+    if (c.table === "routines" && value && typeof value === "object")
+      return `Keep “${value.name}”`;
     if (c.table === "exercises" && c.field === "pt_weekdays")
       return typeof value === "number" ? ptScheduleLabel(value) : "PT off";
     if (c.table === "schedule_days")

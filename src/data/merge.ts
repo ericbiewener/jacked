@@ -1,13 +1,16 @@
 import {
   type Journal,
+  type RoutinePart,
   removeRoutine,
   removeWorkoutRecords,
+  routineParts,
   type Table,
   tables,
   type WorkoutRecords,
   workoutRecords,
   workoutTables,
 } from "./model";
+import { mergeMuscleGroups } from "./muscle-groups";
 
 type Value = string | number | boolean | null;
 type Row = { id: string } & Record<string, Value>;
@@ -26,6 +29,8 @@ export function includesConflict(records: WorkoutRecords, conflict: Conflict) {
 }
 const collection = (data: Journal, table: Table): Collection =>
   data[table] as Collection;
+const missingRoutine = (data: Journal, part: RoutinePart) =>
+  !data.routines[part.combo_id] || !data.routines[part.routine_id];
 const equal = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
@@ -99,6 +104,14 @@ export function merge(base: Journal, local: Journal, server: Journal) {
           theirs = r[id][key] ?? null,
           old = b[id][key] ?? null;
         if (mine === old || mine === theirs) continue;
+        if (key === "muscle_groups") {
+          merged[id][key] = mergeMuscleGroups(
+            Number(old),
+            Number(mine),
+            Number(theirs),
+          );
+          continue;
+        }
         if (key === "quick_added_at") {
           merged[id][key] = Math.max(Number(mine), Number(theirs));
           continue;
@@ -126,6 +139,36 @@ export function merge(base: Journal, local: Journal, server: Journal) {
       field: null,
       mine: local.workouts[id] ?? null,
       theirs: server.workouts[id] ?? null,
+    });
+  }
+  // Keep the full link order available when choosing between an edited combo
+  // and a deletion that removed all of its parts on the other device.
+  for (const { id, is_combo } of Object.values(base.routines)) {
+    if (!is_combo || !!local.routines[id] === !!server.routines[id]) continue;
+    const surviving = local.routines[id] ? local : server;
+    const parts = routineParts(surviving, id);
+    if (
+      equal(base.routines[id], surviving.routines[id]) &&
+      equal(routineParts(base, id), parts)
+    )
+      continue;
+    data.routines[id] = structuredClone(surviving.routines[id]);
+    for (const part of parts)
+      data.routine_parts[part.id] = structuredClone(part);
+    conflicts = conflicts.filter(
+      (c) =>
+        !(c.table === "routines" && c.id === id) &&
+        !(
+          c.table === "routine_parts" &&
+          base.routine_parts[c.id]?.combo_id === id
+        ),
+    );
+    conflicts.push({
+      table: "routines",
+      id,
+      field: null,
+      mine: local.routines[id] ?? null,
+      theirs: server.routines[id] ?? null,
     });
   }
   // A workout started offline survives deletion of its originating template.
@@ -160,7 +203,14 @@ export function merge(base: Journal, local: Journal, server: Journal) {
       }
     }
   }
-  // A routine can disappear while another device is scheduling it offline.
+  // A routine can disappear while another device links or schedules it offline.
+  for (const part of Object.values(data.routine_parts))
+    if (missingRoutine(data, part)) delete data.routine_parts[part.id];
+  conflicts = conflicts.filter((c) => {
+    if (c.table !== "routine_parts") return true;
+    const part = local.routine_parts[c.id] ?? server.routine_parts[c.id];
+    return !missingRoutine(data, part);
+  });
   for (const plan of Object.values(data.schedule_days))
     if (!data.routines[plan.routine_id]) delete data.schedule_days[plan.id];
   return { data, conflicts };
@@ -194,5 +244,9 @@ export function resolve(data: Journal, c: Conflict, side: "mine" | "theirs") {
     const plan = data.schedule_days[c.id];
     if (plan && !data.routines[plan.routine_id])
       delete data.schedule_days[c.id];
+  }
+  if (c.table === "routine_parts") {
+    const part = data.routine_parts[c.id];
+    if (part && missingRoutine(data, part)) delete data.routine_parts[c.id];
   }
 }

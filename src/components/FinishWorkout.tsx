@@ -21,7 +21,8 @@ export function FinishWorkout({
     [name, setName] = useState(""),
     [busy, setBusy] = useState(false);
   const w = s.data.workouts[prompt.workoutId],
-    routine = w?.routine_id ? s.data.routines[w.routine_id] : undefined;
+    source = w?.routine_id ? s.data.routines[w.routine_id] : undefined,
+    routine = source?.is_combo ? undefined : source;
   useEffect(() => {
     if (s.local.active !== prompt.workoutId) onClose();
   }, [s.local.active, prompt.workoutId, onClose]);
@@ -70,7 +71,11 @@ export function FinishWorkout({
                 ? `Update “${routine.name}” with this workout`
                 : "Save this workout as a new routine"}
             </strong>
-            <small>Reuse these exercises in this order.</small>
+            <small>
+              {source?.is_combo
+                ? "Save a separate copy of these exercises. Your combo and its linked routines will stay unchanged."
+                : "Reuse these exercises in this order."}
+            </small>
           </span>
         </label>
         {save && !routine && (

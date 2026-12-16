@@ -42,8 +42,16 @@ function removeLegacyRestPreferences(journal: Journal) {
     for (const row of Object.values(journal[table]))
       if ("ignore_rest_timer" in row) delete row.ignore_rest_timer;
 }
+function upgradeRoutines(journal: Journal) {
+  if (journal.routine_parts) return;
+  journal.routine_parts = {};
+  for (const routine of Object.values(journal.routines))
+    routine.is_combo ??= false;
+}
 function upgradeJournal(s: Snapshot | undefined) {
   if (s) {
+    upgradeRoutines(s.data);
+    upgradeRoutines(s.base);
     s.data.schedule_days ??= {};
     s.base.schedule_days ??= {};
     if (!s.cacheVersion) {
@@ -247,6 +255,8 @@ export class JournalStore {
           throw Error("Sign in with the journal owner account.");
         // The phone can receive a new APK before the server migration is deployed.
         const supportsSchedule = remote.data.schedule_days !== undefined;
+        const supportsCombos = remote.data.routine_parts !== undefined;
+        upgradeRoutines(remote.data);
         removeLegacyRestPreferences(remote.data);
         await this.update((s) => {
           if (s.conflicts.length || s.revision > remote.revision) return;
@@ -267,25 +277,41 @@ export class JournalStore {
         const s = this.snapshot;
         if (!s || s.conflicts.length || this.closed) return;
         const { changes } = diff(s.base, s.data);
-        // Older write_journal versions silently discard unknown columns. Keep
-        // the whole change pending so PT sets cannot become regular workouts.
         if (
-          changes.exercises?.put.some((e) => e.pt_weekdays != null) ||
-          changes.workouts?.put.some((w) => w.pt_date != null)
+          !supportsCombos &&
+          (changes.routine_parts ||
+            changes.routines?.put.some((r) => r.is_combo))
         ) {
+          this.message =
+            "Changes are saved on this device. Combo routines will sync after the server update.";
+          return;
+        }
+        // Older write_journal versions silently discard unknown columns.
+        const exerciseTable = backend.from("exercises");
+        const supportsColumn = async (
+          column: "pt_weekdays" | "muscle_groups",
+        ) => {
           const exercise = Object.values(s.base.exercises)[0];
-          const supportsPT = exercise
-            ? "pt_weekdays" in exercise
-            : !(
-                await backend
-                  .from("exercises")
-                  .select("pt_weekdays", { head: true })
-              ).error;
-          if (!supportsPT) {
-            this.message =
-              "Changes are saved on this device. PT will sync after the server update.";
-            return;
-          }
+          if (exercise) return column in exercise;
+          const result = await exerciseTable.select(column, { head: true });
+          return !result.error;
+        };
+        if (
+          changes.exercises?.put.some((e) => e.muscle_groups != null) &&
+          !(await supportsColumn("muscle_groups"))
+        ) {
+          this.message =
+            "Changes are saved on this device. Muscle groups will sync after the server update.";
+          return;
+        }
+        if (
+          (changes.exercises?.put.some((e) => e.pt_weekdays != null) ||
+            changes.workouts?.put.some((w) => w.pt_date != null)) &&
+          !(await supportsColumn("pt_weekdays"))
+        ) {
+          this.message =
+            "Changes are saved on this device. PT will sync after the server update.";
+          return;
         }
         if (!supportsSchedule && changes.schedule_days) {
           delete changes.schedule_days;

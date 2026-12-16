@@ -136,6 +136,10 @@ test("an older cached journal can create and schedule a new routine", async ({
             const cached = read.result as Snapshot;
             Reflect.deleteProperty(cached.data, "schedule_days");
             Reflect.deleteProperty(cached.base, "schedule_days");
+            Reflect.deleteProperty(cached.data, "routine_parts");
+            Reflect.deleteProperty(cached.base, "routine_parts");
+            for (const routine of Object.values(cached.data.routines))
+              Reflect.deleteProperty(routine, "is_combo");
             records.put(cached, owner);
           };
         };

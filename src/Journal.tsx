@@ -317,7 +317,7 @@ export default function Journal({
               aria-current={page === t.name ? "page" : undefined}
               onClick={() => nav(t.name)}
             >
-              {t.name === "PT" ? "PT" : <t.icon aria-hidden="true" />}
+              <t.icon aria-hidden="true" />
             </button>
           ))}
         </nav>

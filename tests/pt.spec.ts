@@ -10,6 +10,8 @@ test("PT counts today's sets in a resumed workout and repeats on selected weekda
   await page.getByText("Explore the local demo").click();
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
+  await expect(button("PT").locator("svg")).toBeVisible();
+  await expect(button("PT")).toHaveText("");
   await button("PT").click();
   await button("Manage exercises").click();
   await page.getByRole("button", { name: /Barbell bench press/ }).click();

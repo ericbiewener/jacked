@@ -45,6 +45,33 @@ function fixture() {
   s.data.exercises[exercise.id] = exercise;
   return { s, exercise };
 }
+it("merges each muscle group independently across offline devices", () => {
+  const { s, exercise } = fixture();
+  const chest = 1,
+    arms = 4,
+    shoulders = 32;
+  expect(exercise.muscle_groups).toBeNull();
+  exercise.muscle_groups = chest;
+  const base = structuredClone(s.data);
+  const other = structuredClone(s.data);
+  exercise.muscle_groups = arms;
+  other.exercises[exercise.id].muscle_groups = chest | shoulders;
+  for (const [a, b] of [
+    [s.data, other],
+    [other, s.data],
+  ]) {
+    const merged = merge(base, a, b);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.data.exercises[exercise.id].muscle_groups).toBe(
+      arms | shoulders,
+    );
+  }
+  exercise.muscle_groups = null;
+  expect(
+    merge(base, s.data, other).data.exercises[exercise.id].muscle_groups,
+  ).toBe(shoulders);
+});
+
 it("merges PT sets started independently on two offline devices into one day", () => {
   const { s, exercise } = fixture();
   const other = newExercise("Row");
@@ -102,8 +129,8 @@ describe("two-week schedule", () => {
     const { s } = fixture();
     const upper = ids(),
       lower = ids();
-    s.data.routines[upper] = { id: upper, name: "Upper" };
-    s.data.routines[lower] = { id: lower, name: "Lower" };
+    s.data.routines[upper] = { id: upper, name: "Upper", is_combo: false };
+    s.data.routines[lower] = { id: lower, name: "Lower", is_combo: false };
     const base = structuredClone(s.data);
     const other = structuredClone(s);
     planDay(s, 1, upper);
@@ -355,7 +382,7 @@ describe("workout journal", () => {
   it("skips archived entries, retains repeated exercises and zero-set workouts", () => {
     const { s, exercise: e } = fixture(),
       r = ids();
-    s.data.routines[r] = { id: r, name: "Chest" };
+    s.data.routines[r] = { id: r, name: "Chest", is_combo: false };
     for (const n of [1, 2]) {
       const id = ids();
       s.data.routine_entries[id] = {
@@ -403,7 +430,11 @@ describe("workout journal", () => {
     archived.archived = true;
     s.data.exercises[archived.id] = archived;
     const routineId = ids();
-    s.data.routines[routineId] = { id: routineId, name: "Upper" };
+    s.data.routines[routineId] = {
+      id: routineId,
+      name: "Upper",
+      is_combo: false,
+    };
     const template = [null, 2, 3, 4].map((count, i) => {
       const id = ids();
       s.data.routine_entries[id] = {
@@ -439,7 +470,11 @@ describe("workout journal", () => {
     const { s, exercise } = fixture();
     const routineId = ids(),
       id = ids();
-    s.data.routines[routineId] = { id: routineId, name: "Legacy" };
+    s.data.routines[routineId] = {
+      id: routineId,
+      name: "Legacy",
+      is_combo: false,
+    };
     s.data.routine_entries[id] = {
       id,
       routine_id: routineId,
@@ -559,7 +594,7 @@ it("preserves workouts started offline when the routine is deleted on another de
   const { s, exercise } = fixture();
   const id = ids(),
     entry = ids();
-  s.data.routines[id] = { id, name: "Pull" };
+  s.data.routines[id] = { id, name: "Pull", is_combo: false };
   s.data.routine_entries[entry] = {
     id: entry,
     routine_id: id,
