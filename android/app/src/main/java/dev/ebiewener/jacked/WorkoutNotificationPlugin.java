@@ -25,13 +25,23 @@ public class WorkoutNotificationPlugin extends Plugin {
     @Override
     public void checkPermissions(PluginCall call) {
         PermissionState state = Build.VERSION.SDK_INT >= 33 ? getPermissionState("display") : PermissionState.GRANTED;
-        if (state == PermissionState.GRANTED && !WorkoutNotification.isEnabled(getContext())) {
-            state = PermissionState.DENIED;
-        }
         JSObject result = new JSObject();
-        result.put("display", state.toString());
+        result.put("display", channelPermission(state, WorkoutNotification.isEnabled(getContext())));
+        result.put("ptDisplay", channelPermission(state, WorkoutNotification.isEnabled(getContext(), PTReminder.CHANNEL)));
         result.put("exactAlarms", WorkoutNotification.canScheduleExactAlarms(getContext()));
         call.resolve(result);
+    }
+
+    private String channelPermission(PermissionState state, boolean enabled) {
+        return (state == PermissionState.GRANTED && !enabled ? PermissionState.DENIED : state).toString();
+    }
+
+    @PluginMethod
+    public void syncPT(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            PTReminder.sync(getContext(), call.getString("time"), call.getString("plan"));
+            call.resolve();
+        });
     }
 
     @PluginMethod

@@ -30,7 +30,7 @@ def upload(app_name):
         sys.exit("Build the APK first with pnpm android:build.")
     [artifact] = json.loads(metadata.read_text())["elements"]
     filename = f"{app_name}-{artifact['versionName']}.apk"
-    host = os.environ.get("APK_FTP_HOST", "192.168.0.138")
+    host = os.environ.get("APK_FTP_HOST", "192.168.0.85")
     port = int(os.environ.get("APK_FTP_PORT", "2221"))
 
     with (output / artifact["outputFile"]).open("rb") as apk, ftplib.FTP(timeout=30) as ftp:

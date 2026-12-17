@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 import { prefs, runningRestTimer } from "./data/model";
 import type { JournalStore, Snapshot } from "./data/store";
 import { androidApp, workoutNotification } from "./native";
+import { dismissPTReminder, usePTReminder } from "./ptReminder";
 
 let audio: AudioContext | undefined;
 export function unlockAudio() {
@@ -29,23 +30,31 @@ function chime() {
     tone.stop(start + 0.24);
   }
 }
-export async function dismissNotification() {
+async function dismissWorkout() {
   if (androidApp) return workoutNotification.sync({ active: false });
   if (!("serviceWorker" in navigator)) return;
   const r = await navigator.serviceWorker.getRegistration();
   for (const n of (await r?.getNotifications({ tag: "jacked-workout" })) ?? [])
     n.close();
 }
-export type DevicePermissions = { display: string; exactAlarms?: boolean };
+export async function dismissNotifications() {
+  await Promise.all([dismissWorkout(), dismissPTReminder()]);
+}
+export type DevicePermissions = {
+  display: string;
+  ptDisplay?: string;
+  exactAlarms?: boolean;
+};
 export async function devicePermissions(
   request = false,
 ): Promise<DevicePermissions> {
   if (androidApp) {
-    const { display, exactAlarms } = request
+    const { display, ptDisplay, exactAlarms } = request
       ? await workoutNotification.requestPermissions()
       : await workoutNotification.checkPermissions();
     return {
       display: display.startsWith("prompt") ? "default" : display,
+      ptDisplay: ptDisplay.startsWith("prompt") ? "default" : ptDisplay,
       exactAlarms,
     };
   }
@@ -59,8 +68,10 @@ export function useDevice(
   s: Snapshot | null,
   store: JournalStore,
   now: number,
-  notifications: string,
+  permissions: DevicePermissions,
 ) {
+  const notifications = permissions.display;
+  usePTReminder(s, store, now, permissions);
   const active = s?.local.active,
     timer = s?.local.timer,
     awake = s ? prefs(s).keep_awake : false;
@@ -129,7 +140,7 @@ export function useDevice(
       const reg = await navigator.serviceWorker.ready;
       if (!reg || !live) return;
       if (!active) {
-        await dismissNotification();
+        await dismissWorkout();
         return;
       }
       const restBody = end

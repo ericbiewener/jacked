@@ -336,6 +336,7 @@ Persist settings per authenticated user.
 | Default rest duration | Used unless the exercise has its own override. |
 | Weight unit | Pounds (lb) or kilograms (kg), used for input, historical suggestions, and recorded sets. |
 | Keep screen awake | Enable or disable wake-lock behavior during a workout. |
+| PT reminder | Opt in on this device and choose a local time. List only exercises scheduled today with no sets logged today in PT or a workout. Skip empty lists. Tapping the notification opens PT. |
 
 Switching between pounds and kilograms must not change the physical meaning of historical records. Convert values for display as appropriate or retain the original input unit and normalize when needed. Historical suggestions must display in the currently selected unit. Avoid unintended rounding drift when changing units or correcting records.
 

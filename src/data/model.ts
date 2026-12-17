@@ -78,6 +78,7 @@ export interface Device {
   interval: string | null;
   sections: Record<string, Section>;
   pt?: Record<string, Section & { pt: PTEntry }>;
+  ptReminder?: { enabled: boolean; time: string; lastShown?: number };
   timer: { set: string; end: number; alerted: boolean } | null;
 }
 export function runningRestTimer(

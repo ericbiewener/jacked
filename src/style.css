@@ -1512,8 +1512,15 @@ input[type="file"] {
 .settings .panel {
   padding: 22px;
 }
-.settings .panel h2 {
+.settings .panel > h2,
+.pt-reminder-heading {
   margin-bottom: 16px;
+}
+.pt-reminder-heading {
+  justify-content: space-between;
+}
+.settings .setting-row + small {
+  margin-top: 10px;
 }
 .settings .actions {
   margin-bottom: 0;

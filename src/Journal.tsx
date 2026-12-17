@@ -146,19 +146,20 @@ export default function Journal({
     },
     [run],
   );
-  const openRequestedWorkout = useCallback(() => {
-    if (store.snapshot && new URLSearchParams(location.search).has("workout")) {
-      nav("Workout");
-      history.replaceState(null, "", "/");
-    }
+  const openRequestedPage = useCallback(() => {
+    if (!store.snapshot) return;
+    const query = new URLSearchParams(location.search);
+    if (!query.has("pt") && !query.has("workout")) return;
+    nav(query.has("pt") ? "PT" : "Workout");
+    history.replaceState(null, "", "/");
   }, [store, nav]);
   const open = useCallback(() => {
     error("");
     void store
       .open()
-      .then(openRequestedWorkout)
+      .then(openRequestedPage)
       .catch((e) => error(e.message));
-  }, [store, openRequestedWorkout]);
+  }, [store, openRequestedPage]);
   useEffect(() => {
     const unsub = store.listen(refresh);
     open();
@@ -179,14 +180,15 @@ export default function Journal({
           retry();
         }
       };
-    const openWorkout = (event: MessageEvent) => {
+    const openNotification = (event: MessageEvent) => {
       if (event.data?.type === "open-workout") nav("Workout");
+      if (event.data?.type === "open-pt") nav("PT");
     };
     window.addEventListener("online", retry);
-    window.addEventListener("open-workout", openRequestedWorkout);
+    window.addEventListener("open-notification", openRequestedPage);
     window.addEventListener("offline", refresh);
     document.addEventListener("visibilitychange", visibility);
-    navigator.serviceWorker?.addEventListener("message", openWorkout);
+    navigator.serviceWorker?.addEventListener("message", openNotification);
     window.addEventListener("pointerdown", unlockAudio, { once: true });
     window.addEventListener("keydown", unlockAudio, { once: true });
     const clock = setInterval(() => setNow(Date.now()), 500),
@@ -197,16 +199,16 @@ export default function Journal({
       store.close();
       unsub();
       window.removeEventListener("online", retry);
-      window.removeEventListener("open-workout", openRequestedWorkout);
+      window.removeEventListener("open-notification", openRequestedPage);
       window.removeEventListener("offline", refresh);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pointerdown", unlockAudio);
       window.removeEventListener("keydown", unlockAudio);
-      navigator.serviceWorker?.removeEventListener("message", openWorkout);
+      navigator.serviceWorker?.removeEventListener("message", openNotification);
     };
-  }, [store, nav, open, openRequestedWorkout]);
+  }, [store, nav, open, openRequestedPage]);
   const s = store.snapshot;
-  useDevice(s, store, now, perm.display);
+  useDevice(s, store, now, perm);
   if (!s)
     return (
       <StartupScreen
@@ -296,12 +298,16 @@ export default function Journal({
           ) : (
             <Settings
               permission={perm.display}
+              ptPermission={perm.ptDisplay ?? perm.display}
               exactAlarms={perm.exactAlarms}
               requestPermission={async () => {
                 try {
-                  setPerm(await devicePermissions(true));
+                  const result = await devicePermissions(true);
+                  setPerm(result);
+                  return (result.ptDisplay ?? result.display) === "granted";
                 } catch (e) {
                   error((e as Error).message);
+                  return false;
                 }
               }}
             />

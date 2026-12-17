@@ -26,8 +26,12 @@ public class WorkoutNotification extends BroadcastReceiver {
     private static final int INTENT_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
     static boolean isEnabled(Context context) {
+        return isEnabled(context, CHANNEL);
+    }
+
+    static boolean isEnabled(Context context, String channelId) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+        NotificationChannel channel = manager.getNotificationChannel(channelId);
         return manager.areNotificationsEnabled() && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
     }
 

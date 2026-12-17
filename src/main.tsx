@@ -7,7 +7,9 @@ import "./style.css";
 
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<App />);
-if (import.meta.env.PROD && !androidApp && "serviceWorker" in navigator)
+if (!androidApp && "serviceWorker" in navigator)
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js").catch(console.error);
+    // Development needs notification clicks without caching the Vite app.
+    const worker = import.meta.env.PROD ? "/sw.js" : "/notifications.js";
+    void navigator.serviceWorker.register(worker).catch(console.error);
   });

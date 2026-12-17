@@ -23,6 +23,10 @@ The Capacitor app bundles the journal for offline use and shows a live rest coun
 
 For an on-time chime with the screen locked, open **Settings → Rest timer sound** in Jacked and allow **Alarms & reminders** if prompted. The chime uses the phone’s alarm volume and works with workout notifications turned off. If alarm access is off, Android can delay background chimes.
 
+Turn on **Settings → PT reminder** and choose a local time to get a daily list of unfinished PT exercises. A set logged in PT or a workout counts toward today’s list. Jacked skips days with nothing left. Tap the notification to open PT.
+
+Reminders use the schedule and sets saved on this device. Android can deliver them offline with Jacked closed. Allow **Alarms & reminders** for on-time delivery. In a browser, Jacked needs to be running at the chosen time.
+
 To build and install the debug APK on a connected device, use JDK 21 or newer and the Android SDK with platform 37.0 and build tools 36.0.0.
 
 ```sh

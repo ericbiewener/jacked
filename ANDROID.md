@@ -24,6 +24,12 @@ For APK 1.0.1, a cancelled Google sign-in using production Supabase Auth returne
 
 On November 30, 2026, an Android 15 emulator ran the debug APK in airplane mode. A set started the in-app timer before notification permission was granted. Enabling notifications during the rest displayed the current deadline, and adding 15 seconds moved the system deadline by exactly 15 seconds. With Jacked in the background, the notification shade showed 01:39 and then 01:36. A tap returned from Settings to Workout. Skip restored the between-rest notification, a short rest expired in the background, and finish cleared the notification. After Android killed the background process during another rest, tapping the notification reopened the workout with 1:08 remaining. With Android configured to show silent notifications on the lock screen, the locked emulator displayed 00:34 and then 00:29. Physical handset checks remain open.
 
+### PT reminders
+
+In the demo, enable physical therapy for two exercises. Log a set of one of them, then turn on **Settings → PT reminder** and choose a time a few minutes ahead. Leave Jacked. Only the unfinished exercise should appear. Tap the notification to open PT. Repeat on another day with both exercises done before the chosen time and check that no reminder appears.
+
+On the Android 17 emulator with alarm access, the reminder appeared at the selected minute after Android killed the background app process. It named the pending exercise, opened the PT tab on tap and scheduled the next day. Native tests also cover completion, weekday selection, daylight saving time, cancellation and stale broadcasts.
+
 ## PWA browser results · November 28, 2026
 
 The production app includes its manifest, 192 px and 512 px icons, service worker, fonts and shell assets. Installed Chrome on macOS ran the following tests with a Pixel-sized mobile viewport. No physical Android device appeared in Android Debug Bridge during this run.

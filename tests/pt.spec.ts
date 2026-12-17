@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ timezoneId: "America/Los_Angeles" });
+test.use({
+  timezoneId: "America/Los_Angeles",
+  // Keep getNotifications() isolated from other Chrome processes on the host.
+  launchOptions: { args: ["--disable-features=NativeNotifications"] },
+});
 
 test("PT counts today's sets in a resumed workout and repeats on selected weekdays", async ({
   page,
@@ -108,4 +112,135 @@ test("daily PT logs timed sets offline without replacing a workout", async ({
     "placeholder",
     "30",
   );
+});
+
+test("PT reminder lists only what is left, opens PT and clears on completion", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["notifications"]);
+  await page.clock.setFixedTime(new Date("2026-12-16T17:00:00Z"));
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const toggle = page.getByRole("switch", { name: "PT reminder" });
+  const time = page.getByLabel("Reminder time");
+  const notifications = () =>
+    page.evaluate(async () =>
+      (
+        await (
+          await navigator.serviceWorker.ready
+        ).getNotifications({ tag: "jacked-pt" })
+      ).map(({ body }) => body),
+    );
+  await button("Exercises").click();
+  for (const name of [
+    "Barbell bench press",
+    "Seated cable row",
+    "Weighted plank",
+    "Back squat",
+  ]) {
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await button("Edit exercise").click();
+    await page.getByRole("switch", { name: /Physical therapy/ }).click();
+    if (name === "Back squat") await button("Thursday").click();
+    await button("Save exercise").click();
+    await button("Close dialog").click();
+  }
+  await button("Workout").click();
+  await button("Start routine “Upper body”").click();
+  await button("Complete set 1").click();
+  await button("Minimize exercise").click();
+  await button("Settings").click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await time.fill("09:15");
+  await expect(time).toHaveValue("09:15");
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(time).toHaveValue("09:15");
+  await expect.poll(notifications).toEqual([]);
+  await page.clock.setFixedTime(new Date("2026-12-16T17:15:00Z"));
+  await expect
+    .poll(notifications)
+    .toEqual(["Seated cable row, Weighted plank"]);
+  await page.evaluate(() =>
+    navigator.serviceWorker.dispatchEvent(
+      new MessageEvent("message", { data: { type: "open-pt" } }),
+    ),
+  );
+  await expect(
+    page.getByRole("heading", { name: "Physical therapy" }),
+  ).toBeVisible();
+  await expect(page.getByText("1 of 3 done")).toBeVisible();
+  for (const name of ["Seated cable row", "Weighted plank"]) {
+    const card = page.getByRole("article", { name });
+    await card.getByText(name).click();
+    await card.getByLabel("Complete set 1").click();
+    if (name === "Seated cable row")
+      await expect.poll(notifications).toEqual(["Weighted plank"]);
+  }
+  await expect(page.getByText("3 of 3 done")).toBeVisible();
+  await expect.poll(notifications).toEqual([]);
+  await button("Settings").click();
+  await page.goto("/?pt=1");
+  await expect(page.getByText("3 of 3 done")).toBeVisible();
+  await expect(page).toHaveURL("/");
+  await page.clock.setFixedTime(new Date("2026-12-17T17:15:00Z"));
+  await expect
+    .poll(notifications)
+    .toEqual([
+      "Back squat, Barbell bench press, Seated cable row, Weighted plank",
+    ]);
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    for (const n of await registration.getNotifications({ tag: "jacked-pt" }))
+      n.close();
+  });
+  await page.reload();
+  await button("Settings").click();
+  await expect.poll(notifications).toEqual([]);
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.clock.setFixedTime(new Date("2026-12-18T17:15:00Z"));
+  await button("PT").click();
+  await expect(page.getByText("0 of 3 done")).toBeVisible();
+  await expect.poll(notifications).toEqual([]);
+});
+
+test("a completed PT day stays quiet at the reminder time", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["notifications"]);
+  await page.clock.setFixedTime(new Date("2026-12-16T17:00:00Z"));
+  await page.goto("/");
+  await page.getByText("Explore the local demo").click();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Exercises").click();
+  await page.getByRole("button", { name: /Barbell bench press/ }).click();
+  await button("Edit exercise").click();
+  await page.getByRole("switch", { name: /Physical therapy/ }).click();
+  await button("Save exercise").click();
+  await button("Close dialog").click();
+  await button("Settings").click();
+  await page.getByLabel("Reminder time").fill("09:01");
+  await page.getByRole("switch", { name: "PT reminder" }).click();
+  await button("Workout").click();
+  await button("Start routine “Upper body”").click();
+  await button("Complete set 1").click();
+  await button("Minimize exercise").click();
+  await button("PT").click();
+  await expect(page.getByText("1 of 1 done")).toBeVisible();
+  await page.clock.setFixedTime(new Date("2026-12-16T17:01:00Z"));
+  await expect(page.getByLabel("Rest timer")).toContainText("0:30");
+  const tags = await page.evaluate(async () =>
+    (await (await navigator.serviceWorker.ready).getNotifications()).map(
+      (n) => n.tag,
+    ),
+  );
+  expect(tags).toEqual(["jacked-workout"]);
 });

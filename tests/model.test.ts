@@ -26,7 +26,7 @@ import {
   undo,
   workoutRecords,
 } from "../src/data/model";
-import { ptForDay, togglePT } from "../src/data/pt";
+import { ptForDay, ptReminderPlan, togglePT } from "../src/data/pt";
 import { cycleDay, planDay } from "../src/data/schedule";
 import {
   applySupersetEdit,
@@ -104,9 +104,14 @@ it("merges PT sets started independently on two offline devices into one day", (
   expect(ptForDay(s, midnight).map((row) => row.sources[0].count)).toEqual([
     1, 1,
   ]);
+  expect(ptReminderPlan(s.data)).toEqual([
+    { name: "Bench press", days: 127, completedAt: midnight + 1000 },
+    { name: "Row", days: 127, completedAt: midnight + 2000 },
+  ]);
   s.data.exercises[other.id].archived = true;
   s.data.exercises[exercise.id].pt_weekdays = null;
   expect(ptForDay(s, midnight)).toEqual([]);
+  expect(ptReminderPlan(s.data)).toEqual([]);
   expect(Object.values(s.data.completed_sets)).toHaveLength(2);
 });
 

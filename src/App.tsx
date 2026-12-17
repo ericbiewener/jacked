@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { SignIn } from "./components/SignIn";
 import { StartupScreen } from "./components/StartupScreen";
 import { backend, sessionStorageKey } from "./data/backend";
-import { dismissNotification } from "./device";
+import { dismissNotifications } from "./device";
 import { androidApp, authCallback } from "./native";
 
 const Journal = lazy(() => import("./Journal"));
@@ -53,9 +53,10 @@ export default function App() {
     if (!androidApp) return;
     // Android delivers both launch and resume intents to this retained Capacitor event.
     const listener = CapacitorApp.addListener("appUrlOpen", async ({ url }) => {
-      if (url === "dev.ebiewener.jacked://workout") {
-        history.replaceState(null, "", "/?workout=1");
-        window.dispatchEvent(new Event("open-workout"));
+      const pt = url === "dev.ebiewener.jacked://pt";
+      if (pt || url === "dev.ebiewener.jacked://workout") {
+        history.replaceState(null, "", pt ? "/?pt=1" : "/?workout=1");
+        window.dispatchEvent(new Event("open-notification"));
         return;
       }
       if (url.split(/[?#]/, 1)[0] !== authCallback || !backend) return;
@@ -92,7 +93,7 @@ export default function App() {
       } else if (event === "SIGNED_OUT") {
         localStorage.removeItem(ownerKey);
         setAccount(null);
-        void dismissNotification();
+        void dismissNotifications();
       } else if (!demoStorage.getItem(demoKey)) {
         setAccount(isAuthReturn() ? null : cachedAccount());
       }
@@ -104,7 +105,7 @@ export default function App() {
     if (account?.demo) {
       demoStorage.removeItem(demoKey);
       setAccount(null);
-      void dismissNotification();
+      void dismissNotifications();
       return;
     }
     const result = await backend?.auth.signOut({ scope: "local" });
@@ -114,7 +115,7 @@ export default function App() {
     }
     localStorage.removeItem(ownerKey);
     setAccount(null);
-    void dismissNotification();
+    void dismissNotifications();
   }
   return (
     <>

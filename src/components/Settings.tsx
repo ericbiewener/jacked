@@ -7,14 +7,97 @@ import { ptScheduleLabel } from "../data/pt";
 import { scheduleDayLabel } from "../data/schedule";
 import { androidApp, workoutNotification } from "../native";
 import { dateLabel, useUI } from "./shared";
-export function Settings({
+
+function PTReminder({
   permission,
   exactAlarms,
   requestPermission,
 }: {
   permission: string;
   exactAlarms?: boolean;
-  requestPermission: () => void;
+  requestPermission: () => Promise<boolean>;
+}) {
+  const { s, run } = useUI();
+  const reminder = s.local.ptReminder ?? { enabled: false, time: "18:00" };
+  const supported = androidApp || "serviceWorker" in navigator;
+  const canEnable =
+    supported && (permission === "granted" || permission === "default");
+
+  function save(change: { enabled?: boolean; time?: string }) {
+    return run((f) => {
+      f.local.ptReminder = { ...(f.local.ptReminder ?? reminder), ...change };
+    }, false);
+  }
+
+  return (
+    <section className="panel">
+      <div className="split pt-reminder-heading">
+        <h2>PT reminder</h2>
+        <Switch.Root
+          aria-label="PT reminder"
+          className="switch"
+          checked={reminder.enabled}
+          disabled={!reminder.enabled && !canEnable}
+          onCheckedChange={async (enabled) => {
+            if (
+              enabled &&
+              permission !== "granted" &&
+              !(await requestPermission())
+            )
+              return;
+            await save({ enabled });
+          }}
+        >
+          <Switch.Thumb />
+        </Switch.Root>
+      </div>
+      <p>
+        Get a daily notification on this device only if you have PT left. Tap
+        the list of unfinished exercises to open PT.
+      </p>
+      <label className="setting-row">
+        <strong>Reminder time</strong>
+        <input
+          type="time"
+          required
+          value={reminder.time}
+          onChange={(e) => {
+            if (e.target.value) void save({ time: e.target.value });
+          }}
+        />
+      </label>
+      {!supported ||
+      permission === "unsupported" ||
+      permission === "unavailable" ? (
+        <small>PT reminders are unavailable here.</small>
+      ) : permission === "denied" ? (
+        <small>
+          {androidApp
+            ? "Allow PT reminders in Android Settings → Apps → Jacked → Notifications."
+            : "Allow notifications in your browser’s site settings."}
+        </small>
+      ) : !androidApp ? (
+        <small>Browser reminders only work while Jacked is running.</small>
+      ) : reminder.enabled && exactAlarms === false ? (
+        <small>
+          Android may delay reminders. For on-time alerts, allow alarms &amp;
+          reminders under Rest timer sound.
+        </small>
+      ) : null}
+    </section>
+  );
+}
+
+export function Settings({
+  permission,
+  ptPermission,
+  exactAlarms,
+  requestPermission,
+}: {
+  permission: string;
+  ptPermission: string;
+  exactAlarms?: boolean;
+  requestPermission: () => Promise<boolean>;
 }) {
   const { s, store, run, demo, signOut, error } = useUI(),
     p = prefs(s),
@@ -277,6 +360,11 @@ export function Settings({
           </Switch.Root>
         </div>
       </section>
+      <PTReminder
+        permission={ptPermission}
+        exactAlarms={exactAlarms}
+        requestPermission={requestPermission}
+      />
       {androidApp && (
         <section className="panel">
           <h2>Rest timer sound</h2>
