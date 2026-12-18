@@ -1,6 +1,7 @@
 import { Bell, CloudCheck, LogOut, RefreshCw } from "lucide-react";
 import { Switch } from "radix-ui";
 import { useMemo, useState } from "react";
+import type { ComboSuperset } from "../data/combo-supersets";
 import { type Conflict, diff, resolve } from "../data/merge";
 import { changeUnit, prefs, type Unit, whole } from "../data/model";
 import { ptScheduleLabel } from "../data/pt";
@@ -152,6 +153,13 @@ export function Settings({
     }
   }
   function conflictLabel(c: Conflict) {
+    if (c.table === "combo_supersets") {
+      const custom = (c.mine ?? c.theirs) as ComboSuperset;
+      const part = s.data.routine_parts[custom.part_id];
+      const source = s.data.routine_entries[custom.entry_id];
+      if (part && source)
+        return `${s.data.routines[part.combo_id].name} · Superset for ${s.data.exercises[source.exercise_id].name}`;
+    }
     if (c.table === "routine_parts") {
       const part = s.data.routine_parts[c.id] ?? s.base.routine_parts[c.id];
       if (part) {
@@ -213,6 +221,19 @@ export function Settings({
   }
   function describeVersion(c: Conflict, side: "mine" | "theirs") {
     const value = c[side];
+    if (c.table === "combo_supersets") {
+      if (!value) return "Reset superset";
+      const custom = value as ComboSuperset;
+      const source = s.data.routine_entries[custom.entry_id];
+      const members = [...custom.partner_ids];
+      members.splice(custom.source_index, 0, source.exercise_id);
+      const names = members.map((id) => s.data.exercises[id].name);
+      const rest =
+        custom.rest_index === null
+          ? "Rest off"
+          : `Rest after ${names[custom.rest_index]}`;
+      return `${names.join(" + ")} · ${rest}`;
+    }
     if (c.table === "routine_parts")
       return value === null
         ? "Remove from combo"

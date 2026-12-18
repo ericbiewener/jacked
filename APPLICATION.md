@@ -23,7 +23,7 @@ The app is centered on reusable exercises and routines, with minimal interaction
 | --- | --- | --- |
 | Exercise | Reusable definition of a particular movement, such as bench press or plank. | Supabase |
 | Routine | Named, ordered collection of exercises. | Supabase |
-| Combo routine | Named, ordered list of links to regular routines. | Supabase |
+| Combo routine | Named, ordered list of links to regular routines with optional superset partners for each link. | Supabase |
 | Workout | A recorded gym session containing an ordered list of exercise occurrences. It can originate from a routine or start empty. | Supabase, with local offline queue when necessary |
 | Exercise occurrence | One entry in a workout, with its own ID, position, reference to a library exercise, and set rows. The same exercise can appear at multiple positions. | Supabase, with local offline queue when necessary |
 | Current workout screen | Displays the workout's occurrences and holds draft set inputs and interaction state. | Restored locally on reload. Previous workouts can be resumed to add exercises or sets. |
@@ -116,11 +116,18 @@ Routine count and exercise count should not be artificially limited.
 
 ### Combo routines
 
-In **Routines → + → Combo routine**, name the combo and add at least two regular routines in the order you want to perform them. You can repeat a routine, move it up or down, or remove it. You can also create or select a combo when planning a day.
+In **Routines → + → Combo routine**, name the combo and add one or more regular routines in the order you want to perform them. You can repeat a routine, move it up or down, or remove it. You can also create or select a combo when planning a day.
 
-The combo stores only links. Editing a linked routine updates the preview and future workouts, including scheduled workouts. Each repetition keeps its own exercises, supersets, and rest choices. Workouts already started keep their original order and sets.
+Under **Customize exercises**, choose **Create superset** beside a standalone exercise. Add one or more partners from the exercise library, arrange the group, and choose **Rest after** or **Off**. The linked exercise must remain in the group. **Reset** removes the partners and restores the linked exercise. Save the combo to keep the changes.
 
-Duplicating a combo creates a new list of links to the same routines. Deleting a combo leaves its sources intact. Deleting a source removes its links from every combo after the confirmation names the affected combos.
+Use **PT only** to find exercises marked for physical therapy. The combo includes those partners every time it runs. Sets logged in the workout count toward PT on scheduled days.
+
+Each pairing belongs to one link and one entry in the linked routine. Reordering either keeps the pairing, even if the same exercise or routine appears twice. Editing a linked routine updates the preview and future workouts, including scheduled workouts. Workouts already started keep their original order, groups and sets.
+
+- Removing an entry from the linked routine drops its pairings in every combo. Adding the exercise again starts fresh. Removing one link drops only that link's pairings.
+- Archiving a linked exercise hides its whole group. Archiving a partner skips that partner. Unarchiving restores the pairing.
+- Supersets defined in a linked routine stay together. If a linked exercise joins one, the combo editor flags its added partners as paused. They return when the linked exercise stands alone again, unless you reset the pairing.
+- Duplicating a combo copies its links and customizations independently. Deleting a combo leaves its sources intact. Deleting a source removes its links and their customizations from every combo after the confirmation names the affected combos. The exercise library and workout history stay intact.
 
 ## 6. Current workout
 
@@ -370,7 +377,7 @@ The exact navigation and visual design are open to implementation, but the follo
 | --- | --- |
 | Sign in | Google authentication. |
 | Routines | List, create, edit, duplicate, delete, select routine, start empty workout. |
-| Routine editor | Select, reorder, and remove exercises or, for a combo, linked routines. |
+| Routine editor | Select, reorder, and remove exercises or linked routines. Customize and reset combo supersets. |
 | Workout | Ordered exercise entries, set inputs and completion, reordering, Quick Add, timer. |
 | Saved workouts | Find and resume a previous workout, including a workout with zero sets. |
 | Exercise library | Browse/search exercises and open exercise creation or editing. |
@@ -389,6 +396,7 @@ This is a logical model, not a required SQL schema. Choose appropriate data type
 | exercises | id, user_id, name, subtitle, image reference, demo_url, tracking_type, muscle_groups, notes, rest_seconds_override, last_quick_added_at, archived_at |
 | routines | id, user_id, name, is_combo |
 | routine_parts | id, user_id, combo_id, routine_id, rank |
+| combo_supersets | id, user_id, part_id, entry_id, partner_ids, source_index, rest_index |
 | routine_exercises | id, routine_id, exercise_id, position |
 | workouts | id, user_id, started_at (original start), ended_at (latest close, nullable while active), duration_seconds (cumulative active time), originating_routine_id (nullable) |
 | workout_intervals | id, workout_id, started_at, ended_at (nullable until this interval is closed) |

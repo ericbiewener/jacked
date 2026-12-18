@@ -2,7 +2,13 @@ import { backend } from "./backend";
 import { accessCache } from "./cache";
 import type { Json } from "./database.types";
 import { seedDemo } from "./demo";
-import { type Conflict, diff, includesConflict, merge } from "./merge";
+import {
+  type Conflict,
+  diff,
+  includesConflict,
+  merge,
+  validComboConflict,
+} from "./merge";
 import {
   applyCompletion,
   type Completion,
@@ -43,6 +49,7 @@ function removeLegacyRestPreferences(journal: Journal) {
       if ("ignore_rest_timer" in row) delete row.ignore_rest_timer;
 }
 function upgradeRoutines(journal: Journal) {
+  journal.combo_supersets ??= {};
   if (journal.routine_parts) return;
   journal.routine_parts = {};
   for (const routine of Object.values(journal.routines))
@@ -213,6 +220,10 @@ export class JournalStore {
     const s = await writeJournal(this.owner, (current) => {
       if (!current) throw Error("The local journal is unavailable.");
       action(current);
+      if (current.conflicts.length)
+        current.conflicts = current.conflicts.filter((c) =>
+          validComboConflict(current.data, c),
+        );
       if (current.local.active && !current.data.workouts[current.local.active])
         finishWorkout(current, Date.now());
       return current;
@@ -256,11 +267,15 @@ export class JournalStore {
         // The phone can receive a new APK before the server migration is deployed.
         const supportsSchedule = remote.data.schedule_days !== undefined;
         const supportsCombos = remote.data.routine_parts !== undefined;
+        const supportsComboSupersets =
+          remote.data.combo_supersets !== undefined;
         upgradeRoutines(remote.data);
         removeLegacyRestPreferences(remote.data);
         await this.update((s) => {
           if (s.conflicts.length || s.revision > remote.revision) return;
           remote.data.schedule_days ??= s.base.schedule_days;
+          if (!supportsComboSupersets)
+            remote.data.combo_supersets = s.base.combo_supersets;
           const merged = merge(s.base, s.data, remote.data);
           Object.assign(s, {
             base: remote.data,
@@ -277,6 +292,11 @@ export class JournalStore {
         const s = this.snapshot;
         if (!s || s.conflicts.length || this.closed) return;
         const { changes } = diff(s.base, s.data);
+        if (!supportsComboSupersets && changes.combo_supersets) {
+          this.message =
+            "Changes are saved on this device. Combo supersets will sync after the server update.";
+          return;
+        }
         if (
           !supportsCombos &&
           (changes.routine_parts ||

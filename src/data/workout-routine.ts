@@ -1,4 +1,5 @@
 import { v5 } from "uuid";
+import { pruneComboSupersets } from "./combo-supersets";
 import {
   type Entry,
   entries,
@@ -42,6 +43,7 @@ export function saveWorkoutRoutine(
   for (const e of template)
     if (!keep.has(e.id)) delete s.data.routine_entries[e.id];
   for (const e of updated) s.data.routine_entries[e.id] = e;
+  pruneComboSupersets(s.data);
   return routineId;
 }
 

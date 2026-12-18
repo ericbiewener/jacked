@@ -400,14 +400,19 @@ test("private Data API and two offline devices reconcile records and conflicts",
       second.page.locator(".logged .record-value").last(),
     ).toHaveText("15");
 
-    // Create the combo offline. Only the links should sync, even when both
-    // source routines contain the same superset.
+    // Both sources share an inherited superset. Customize a new standalone
+    // entry on just one of the links while the device is offline.
     await first.ctx.setOffline(true);
     await nav.getByRole("button", { name: "Routines" }).click();
     await first.page.getByLabel("Manage Travel press").click();
     await first.page
       .getByRole("menuitem", { name: "Duplicate routine" })
       .click();
+    await first.page.getByLabel("Manage Travel press (copy)").click();
+    await first.page.getByRole("menuitem", { name: "Edit routine" }).click();
+    await first.page.getByRole("button", { name: "Add exercise" }).click();
+    await first.page.getByRole("button", { name: /^Test press/ }).click();
+    await first.page.getByRole("button", { name: "Save routine" }).click();
     await first.page.getByRole("button", { name: "New routine" }).click();
     await first.page.getByRole("button", { name: "Combo routine" }).click();
     await first.page.getByLabel("Routine name").fill("Double press");
@@ -417,6 +422,10 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await first.page
       .getByRole("button", { name: "Add Travel press (copy)" })
       .click();
+    await first.page.getByRole("button", { name: "Create superset" }).click();
+    await group.getByRole("button", { name: /^Test press/ }).click();
+    await group.getByLabel("Rest after").selectOption({ label: "Off" });
+    await group.getByRole("button", { name: "Save superset" }).click();
     await first.page
       .getByRole("button", { name: "Save combo routine" })
       .click();
@@ -433,6 +442,15 @@ test("private Data API and two offline devices reconcile records and conflicts",
       ),
     ).toBe(false);
     expect((await b.client.from("routine_parts").select("*")).data).toEqual([]);
+    const [custom] = Object.values(synced.combo_supersets);
+    expect(custom).toMatchObject({
+      partner_ids: [e.id],
+      rest_index: null,
+      source_index: 0,
+    });
+    expect((await b.client.from("combo_supersets").select("*")).data).toEqual(
+      [],
+    );
     const otherCombo = ids();
     const invalid = await b.client.rpc("write_journal", {
       expected_owner: b.session.user.id,
@@ -465,7 +483,31 @@ test("private Data API and two offline devices reconcile records and conflicts",
       .click();
     await expect(
       second.page.getByRole("article", { name: "Superset" }),
-    ).toHaveCount(2);
+    ).toHaveCount(3);
+
+    // Test the server independently of the app's own offline cascades.
+    await first.ctx.setOffline(true);
+    await second.ctx.setOffline(true);
+    const snapshot = await a.client.rpc("read_journal");
+    const revision = (snapshot.data as { revision: number }).revision;
+    const write = (changes: Json) =>
+      a.client.rpc("write_journal", {
+        expected_owner: owner,
+        expected_revision: revision,
+        changes,
+      });
+    for (const invalid of [
+      { ...custom, partner_ids: [ids()] },
+      { ...custom, entry_id: template[0].id },
+    ]) {
+      const reply = await write({ combo_supersets: { put: [invalid] } });
+      expect(reply.error?.message).toContain("Invalid combo superset");
+    }
+    const removed = await write({
+      routine_entries: { remove: [custom.entry_id] },
+    });
+    expect(removed.error).toBeNull();
+    expect((await read()).combo_supersets).toEqual({});
   } finally {
     for (const ctx of contexts) await ctx.close();
     for (const id of users) await admin.auth.admin.deleteUser(id);

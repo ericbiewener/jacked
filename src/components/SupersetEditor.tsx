@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, LockKeyhole, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { ids } from "../data/model";
 import { matchesExercise } from "../data/muscle-groups";
@@ -20,11 +20,12 @@ export function SupersetEditor<T extends SupersetEntry>({
 }: {
   initial: T[];
   rows: T[];
-  source: "workout" | "routine";
+  source: "workout" | "routine" | { inheritedId: string; routineName: string };
   onSave: (edit: SupersetEdit) => Promise<boolean> | boolean;
   onClose: () => void;
 }) {
   const { s, error } = useUI();
+  const combo = typeof source === "object" ? source : null;
   const editing = initial.length > 1;
   const [members, setMembers] = useState<SupersetMember[]>(initial);
   const [rest, setRest] = useState<string | null>(
@@ -35,6 +36,7 @@ export function SupersetEditor<T extends SupersetEntry>({
   const [choosing, setChoosing] = useState(!editing);
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState(0);
+  const [ptOnly, setPtOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const name = (member: SupersetMember) =>
     s.data.exercises[member.exercise_id].name;
@@ -51,7 +53,11 @@ export function SupersetEditor<T extends SupersetEntry>({
         matchesExercise(s.data.exercises[row.exercise_id], query, group),
     );
   const library = exercises
-    .filter((exercise) => matchesExercise(exercise, query, group))
+    .filter(
+      (exercise) =>
+        (!ptOnly || exercise.pt_weekdays != null) &&
+        matchesExercise(exercise, query, group),
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
   function pick(member: SupersetMember) {
     setMembers([...members, member]);
@@ -91,6 +97,12 @@ export function SupersetEditor<T extends SupersetEntry>({
             <li key={m.id}>
               <span>
                 {i + 1}. {name(m)}
+                {combo?.inheritedId === m.id && (
+                  <small>From {combo.routineName}</small>
+                )}
+                {s.data.exercises[m.exercise_id].archived && (
+                  <small>Archived</small>
+                )}
               </span>
               <button
                 type="button"
@@ -110,15 +122,21 @@ export function SupersetEditor<T extends SupersetEntry>({
               >
                 <ArrowDown />
               </button>
-              <button
-                type="button"
-                className="icon"
-                aria-label={`Remove ${name(m)} from superset`}
-                disabled={members.length === 1}
-                onClick={() => remove(m.id)}
-              >
-                <X />
-              </button>
+              {combo?.inheritedId === m.id ? (
+                <span className="icon">
+                  <LockKeyhole aria-label="Linked exercise" />
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={`Remove ${name(m)} from superset`}
+                  disabled={members.length === 1}
+                  onClick={() => remove(m.id)}
+                >
+                  <X />
+                </button>
+              )}
             </li>
           ))}
         </ol>
@@ -135,7 +153,9 @@ export function SupersetEditor<T extends SupersetEntry>({
               onChange={setGroup}
             />
             <div className="superset-choices">
-              {!!available.length && <h3>In this {source}</h3>}
+              {!!available.length && typeof source === "string" && (
+                <h3>In this {source}</h3>
+              )}
               {available.map((row) => (
                 <button
                   type="button"
@@ -146,7 +166,19 @@ export function SupersetEditor<T extends SupersetEntry>({
                   {rows.indexOf(row) + 1}. {name(row)} <Plus size={16} />
                 </button>
               ))}
-              <h3>Exercise library</h3>
+              <div className="split">
+                <h3>Exercise library</h3>
+                {(ptOnly || exercises.some((e) => e.pt_weekdays != null)) && (
+                  <button
+                    type="button"
+                    className="btn small pt-filter"
+                    aria-pressed={ptOnly}
+                    onClick={() => setPtOnly(!ptOnly)}
+                  >
+                    PT only
+                  </button>
+                )}
+              </div>
               {library.map((e) => (
                 <button
                   type="button"
@@ -159,6 +191,7 @@ export function SupersetEditor<T extends SupersetEntry>({
                   <span>
                     {e.name}
                     <MuscleTags exercise={e} />
+                    {e.pt_weekdays != null && <small>PT</small>}
                   </span>{" "}
                   <Plus size={16} />
                 </button>
@@ -197,7 +230,7 @@ export function SupersetEditor<T extends SupersetEntry>({
           </select>
         </label>
         <div className="actions end">
-          {editing && (
+          {editing && !combo && (
             <button
               type="button"
               className="btn"

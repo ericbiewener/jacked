@@ -1,6 +1,12 @@
 import { ArrowDown, ArrowUp, Play, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
+  type ComboSuperset,
+  hasComboSource,
+  pruneComboSupersets,
+} from "../data/combo-supersets";
+import { equal } from "../data/merge";
+import {
   duplicateRoutine,
   type Entry,
   entries,
@@ -19,6 +25,7 @@ import {
   moveExerciseBlock,
   restMember,
 } from "../data/supersets";
+import { ComboExercises } from "./ComboExercises";
 import { SupersetEditor } from "./SupersetEditor";
 import { Empty, Menu, Modal, Picker, useUI } from "./shared";
 import { useWorkoutActions } from "./workout-actions";
@@ -88,8 +95,8 @@ function ComboOrder({
       <div>
         <h3>Routine order</h3>
         <small>
-          Add at least two routines. Changes to each routine appear in this
-          combo automatically.
+          Add one or more routines. Changes to each routine appear in this combo
+          automatically.
         </small>
       </div>
       {parts.map((part, i) => {
@@ -169,6 +176,9 @@ export function RoutineEditor({
     [initialParts] = useState(() => routineParts(s.data, id)),
     [parts, setParts] = useState(initialParts),
     [name, setName] = useState(routine?.name ?? "");
+  const [originalSupersets] = useState(s.data.combo_supersets);
+  const [edits, setEdits] = useState<Record<string, ComboSuperset | null>>({});
+  const customizations = { ...originalSupersets, ...edits };
   const [initial] = useState(() => structuredClone(entries(s.data, id))),
     [rows, setRows] = useState(initial),
     [pick, setPick] = useState(false),
@@ -188,11 +198,26 @@ export function RoutineEditor({
           f.data.routines[id] = { id, name: name.trim(), is_combo: combo };
         if (combo) {
           saveRoutineParts(f.data, id, initialParts, parts);
+          for (const [key, edit] of Object.entries(edits)) {
+            const source = edit ?? originalSupersets[key];
+            if (!source || !hasComboSource(f.data, source)) continue;
+            const current = f.data.combo_supersets[key];
+            if (
+              !equal(originalSupersets[key], current) &&
+              !equal(edit, current ?? null)
+            )
+              throw Error(
+                "This superset changed. Reopen the combo to edit it.",
+              );
+            if (edit) f.data.combo_supersets[key] = edit;
+            else delete f.data.combo_supersets[key];
+          }
           return;
         }
         for (const old of initial)
           if (!rows.some((r) => r.id === old.id))
             delete f.data.routine_entries[old.id];
+        pruneComboSupersets(f.data);
         for (const row of rows) {
           const old = initial.find((r) => r.id === row.id);
           if (!old) f.data.routine_entries[row.id] = { ...row };
@@ -261,7 +286,29 @@ export function RoutineEditor({
           />
         </label>
         {combo ? (
-          <ComboOrder comboId={id} parts={parts} setParts={setParts} />
+          <>
+            <ComboOrder comboId={id} parts={parts} setParts={setParts} />
+            {!!parts.length && (
+              <div>
+                <h3>Customize exercises</h3>
+                <small>
+                  Add superset partners just for this combo. Reset removes the
+                  added partners.
+                </small>
+              </div>
+            )}
+            {parts.map((part, i) => (
+              <ComboExercises
+                key={part.id}
+                part={part}
+                position={i + 1}
+                customizations={customizations}
+                onChange={(key, custom) =>
+                  setEdits({ ...edits, [key]: custom })
+                }
+              />
+            ))}
+          </>
         ) : (
           <>
             <h3>Exercise order</h3>
@@ -337,7 +384,7 @@ export function RoutineEditor({
         <button
           type="submit"
           className="btn primary"
-          disabled={combo && parts.length < 2}
+          disabled={combo && !parts.length}
         >
           {combo ? "Save combo routine" : "Save routine"}
         </button>

@@ -9,6 +9,52 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      combo_supersets: {
+        Row: {
+          entry_id: string;
+          id: string;
+          part_id: string;
+          partner_ids: string[];
+          rest_index: number | null;
+          source_index: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          entry_id: string;
+          id: string;
+          part_id: string;
+          partner_ids: string[];
+          rest_index?: number | null;
+          source_index: number;
+          user_id: string;
+        };
+        Update: {
+          entry_id?: string;
+          id?: string;
+          part_id?: string;
+          partner_ids?: string[];
+          rest_index?: number | null;
+          source_index?: number;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "combo_supersets_user_id_entry_id_fkey";
+            columns: ["user_id", "entry_id"];
+            isOneToOne: false;
+            referencedRelation: "routine_entries";
+            referencedColumns: ["user_id", "id"];
+          },
+          {
+            foreignKeyName: "combo_supersets_user_id_part_id_fkey";
+            columns: ["user_id", "part_id"];
+            isOneToOne: false;
+            referencedRelation: "routine_parts";
+            referencedColumns: ["user_id", "id"];
+          },
+        ];
+      };
       completed_sets: {
         Row: {
           amount: number;

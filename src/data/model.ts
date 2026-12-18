@@ -1,4 +1,5 @@
 import { v5 } from "uuid";
+import { comboPartBlocks, pruneComboSupersets } from "./combo-supersets";
 import type { Database } from "./database.types";
 import { exerciseBlocks, restMember } from "./supersets";
 
@@ -17,6 +18,7 @@ export const tables = [
   "exercises",
   "routines",
   "routine_parts",
+  "combo_supersets",
   "schedule_days",
   "workouts",
   "routine_entries",
@@ -32,6 +34,7 @@ export function emptyJournal(): Journal {
     exercises: {},
     routines: {},
     routine_parts: {},
+    combo_supersets: {},
     schedule_days: {},
     workouts: {},
     routine_entries: {},
@@ -117,8 +120,8 @@ export function saveRoutineParts(
   initial: RoutinePart[],
   parts: RoutinePart[],
 ) {
-  if (!d.routines[id]?.is_combo || parts.length < 2)
-    throw Error("Choose at least two routines for your combo.");
+  if (!d.routines[id]?.is_combo || !parts.length)
+    throw Error("Choose at least one routine for your combo.");
   const current = routineParts(d, id);
   if (
     current.length !== initial.length ||
@@ -133,6 +136,7 @@ export function saveRoutineParts(
   for (const part of initial) delete d.routine_parts[part.id];
   for (const [i, part] of parts.entries())
     d.routine_parts[part.id] = { ...part, combo_id: id, rank: i + 1 };
+  pruneComboSupersets(d);
 }
 
 export function duplicateRoutine(d: Journal, routineId: string) {
@@ -143,6 +147,16 @@ export function duplicateRoutine(d: Journal, routineId: string) {
   for (const part of routineParts(d, routineId)) {
     const key = ids();
     d.routine_parts[key] = { ...part, id: key, combo_id: id };
+    for (const custom of Object.values(d.combo_supersets)) {
+      if (custom.part_id !== part.id) continue;
+      const copy = v5(custom.entry_id, key);
+      d.combo_supersets[copy] = {
+        ...custom,
+        id: copy,
+        part_id: key,
+        partner_ids: [...custom.partner_ids],
+      };
+    }
   }
   for (const entry of entries(d, routineId)) {
     const key = ids();
@@ -165,6 +179,7 @@ export function removeRoutine(d: Journal, id: string) {
   for (const w of Object.values(d.workouts))
     if (w.routine_id === id) w.routine_id = null;
   delete d.routines[id];
+  pruneComboSupersets(d);
 }
 export const occurrences = (d: Journal, id: string) =>
   ordered(Object.values(d.occurrences).filter((e) => e.workout_id === id));
@@ -358,19 +373,14 @@ export function append(
   return id;
 }
 export function routineBlocks(d: Journal, routine: string) {
-  const active = (id: string) =>
-    entries(d, id).filter((entry) => !d.exercises[entry.exercise_id].archived);
-  if (!d.routines[routine]?.is_combo) return exerciseBlocks(active(routine));
-  // Each link has its own namespace, even for repeated or duplicated routines
-  // that share entry or superset IDs. The source templates stay untouched.
+  if (!d.routines[routine]?.is_combo)
+    return exerciseBlocks(
+      entries(d, routine).filter(
+        (entry) => !d.exercises[entry.exercise_id].archived,
+      ),
+    );
   return routineParts(d, routine).flatMap((part) =>
-    exerciseBlocks(
-      active(part.routine_id).map((entry) => ({
-        ...entry,
-        id: v5(entry.id, part.id),
-        superset_id: entry.superset_id ? v5(entry.superset_id, part.id) : null,
-      })),
-    ),
+    comboPartBlocks(d, part, entries(d, part.routine_id)),
   );
 }
 export function start(s: SessionData, routine: string | null, now: number) {

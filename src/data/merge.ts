@@ -1,4 +1,9 @@
 import {
+  type ComboSuperset,
+  hasComboSource,
+  pruneComboSupersets,
+} from "./combo-supersets";
+import {
   type Journal,
   type RoutinePart,
   removeRoutine,
@@ -13,7 +18,7 @@ import {
 import { mergeMuscleGroups } from "./muscle-groups";
 
 type Value = string | number | boolean | null;
-type Row = { id: string } & Record<string, Value>;
+type Row = { id: string } & Record<string, Value | string[]>;
 type Collection = Record<string, Row>;
 export type Conflict = {
   table: Table;
@@ -31,7 +36,7 @@ const collection = (data: Journal, table: Table): Collection =>
   data[table] as Collection;
 const missingRoutine = (data: Journal, part: RoutinePart) =>
   !data.routines[part.combo_id] || !data.routines[part.routine_id];
-const equal = (a: unknown, b: unknown): boolean => {
+export const equal = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
   const x = a as Record<string, unknown>,
@@ -86,7 +91,14 @@ export function merge(base: Journal, local: Journal, server: Journal) {
         );
         continue;
       }
-      if (!l[id] || !r[id] || !b[id] || table === "schedule_days") {
+      // A superset's rest position only makes sense with the same member order.
+      if (
+        !l[id] ||
+        !r[id] ||
+        !b[id] ||
+        table === "schedule_days" ||
+        table === "combo_supersets"
+      ) {
         conflicts.push({
           table,
           id,
@@ -117,7 +129,13 @@ export function merge(base: Journal, local: Journal, server: Journal) {
           continue;
         }
         if (theirs !== old)
-          conflicts.push({ table, id, field: key, mine, theirs });
+          conflicts.push({
+            table,
+            id,
+            field: key,
+            mine: mine as Value,
+            theirs: theirs as Value,
+          });
         merged[id][key] = mine;
       }
     }
@@ -155,9 +173,17 @@ export function merge(base: Journal, local: Journal, server: Journal) {
     data.routines[id] = structuredClone(surviving.routines[id]);
     for (const part of parts)
       data.routine_parts[part.id] = structuredClone(part);
+    for (const custom of Object.values(surviving.combo_supersets))
+      if (surviving.routine_parts[custom.part_id]?.combo_id === id)
+        data.combo_supersets[custom.id] = structuredClone(custom);
     conflicts = conflicts.filter(
       (c) =>
         !(c.table === "routines" && c.id === id) &&
+        !(
+          c.table === "combo_supersets" &&
+          surviving.routine_parts[data.combo_supersets[c.id]?.part_id]
+            ?.combo_id === id
+        ) &&
         !(
           c.table === "routine_parts" &&
           base.routine_parts[c.id]?.combo_id === id
@@ -206,7 +232,9 @@ export function merge(base: Journal, local: Journal, server: Journal) {
   // A routine can disappear while another device links or schedules it offline.
   for (const part of Object.values(data.routine_parts))
     if (missingRoutine(data, part)) delete data.routine_parts[part.id];
+  pruneComboSupersets(data);
   conflicts = conflicts.filter((c) => {
+    if (c.table === "combo_supersets") return validComboConflict(data, c);
     if (c.table !== "routine_parts") return true;
     const part = local.routine_parts[c.id] ?? server.routine_parts[c.id];
     return !missingRoutine(data, part);
@@ -214,6 +242,12 @@ export function merge(base: Journal, local: Journal, server: Journal) {
   for (const plan of Object.values(data.schedule_days))
     if (!data.routines[plan.routine_id]) delete data.schedule_days[plan.id];
   return { data, conflicts };
+}
+export function validComboConflict(data: Journal, c: Conflict) {
+  return (
+    c.table !== "combo_supersets" ||
+    hasComboSource(data, (c.mine ?? c.theirs) as ComboSuperset)
+  );
 }
 export function resolve(data: Journal, c: Conflict, side: "mine" | "theirs") {
   const rows = collection(data, c.table),
@@ -249,4 +283,10 @@ export function resolve(data: Journal, c: Conflict, side: "mine" | "theirs") {
     const part = data.routine_parts[c.id];
     if (part && missingRoutine(data, part)) delete data.routine_parts[c.id];
   }
+  if (
+    c.table === "routine_parts" ||
+    c.table === "routine_entries" ||
+    c.table === "combo_supersets"
+  )
+    pruneComboSupersets(data);
 }
