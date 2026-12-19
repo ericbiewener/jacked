@@ -19,7 +19,7 @@ export interface UI {
   error: (text: string) => void;
   ask: (title: string, description: string, action: string) => Promise<boolean>;
   askToFinish: (prompt: FinishPrompt) => void;
-  detail: (id: string) => void;
+  detail: (id: string, machineId?: string | null) => void;
   demo: boolean;
   signOut: () => void;
 }

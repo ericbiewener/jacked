@@ -107,7 +107,10 @@ export default function Journal({
   const [, refresh] = useReducer((n) => n + 1, 0),
     [now, setNow] = useState(Date.now),
     [notice, error] = useState(""),
-    [detail, setDetail] = useState<string | null>(null),
+    [detail, setDetail] = useState<{
+      id: string;
+      machineId?: string | null;
+    } | null>(null),
     [perm, setPerm] = useState<DevicePermissions>({ display: "checking" });
   const [question, setQuestion] = useState<{
     title: string;
@@ -228,7 +231,7 @@ export default function Journal({
         run,
         ask,
         askToFinish,
-        detail: setDetail,
+        detail: (id, machineId) => setDetail({ id, machineId }),
         demo: account.demo,
         error,
         signOut,
@@ -330,7 +333,7 @@ export default function Journal({
         <TimerBar />
         <Stopwatch />
         {detail && (
-          <ExerciseDetail id={detail} onClose={() => setDetail(null)} />
+          <ExerciseDetail {...detail} onClose={() => setDetail(null)} />
         )}
         {finishPrompt && (
           <FinishWorkout

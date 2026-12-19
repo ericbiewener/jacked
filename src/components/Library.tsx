@@ -2,12 +2,19 @@ import { Archive, History, Pencil, Trash2, Video } from "lucide-react";
 import { Switch } from "radix-ui";
 import { type FormEvent, useState } from "react";
 import {
+  type MachineOption,
+  machinesFor,
+  saveMachines,
+  validateMachines,
+} from "../data/machines";
+import {
   displayWeight,
   type Exercise,
   kilograms,
   newExercise,
   occurrences,
   prefs,
+  refreshMachines,
   type SetRecord,
   sets,
   undo,
@@ -22,6 +29,7 @@ import {
 import { ptScheduleLabel } from "../data/pt";
 import { weekdays } from "../data/schedule";
 import { saveImage } from "../data/store";
+import { MachineEditor, MachineSegments } from "./Machines";
 import {
   dateLabel,
   Empty,
@@ -44,7 +52,12 @@ export function EditSet({
   const { s, run } = useUI(),
     unit = prefs(s).unit;
   const original = displayWeight(record.weight_kg, unit);
+  const occurrence = s.data.occurrences[record.occurrence_id];
+  const machines = machinesFor(s.data, occurrence?.exercise_id, true).filter(
+    (m) => !m.archived || m.id === record.machine_id,
+  );
   const [weight, setWeight] = useState(original),
+    [machine, setMachine] = useState(record.machine_id ?? null),
     [amount, setAmount] = useState(String(record.amount)),
     [error, setError] = useState("");
   async function save(e: FormEvent) {
@@ -57,6 +70,7 @@ export function EditSet({
       await run((f) => {
         const r = f.data.completed_sets[record.id];
         if (!r) throw Error("This set has been removed.");
+        if (machine !== (record.machine_id ?? null)) r.machine_id = machine;
         if (weight !== original) r.weight_kg = kilograms(Number(weight), unit);
         if (amount !== String(record.amount)) r.amount = Number(amount);
       })
@@ -66,6 +80,14 @@ export function EditSet({
   return (
     <Modal title={`Correct set ${record.set_number}`} onClose={onClose}>
       <form onSubmit={save}>
+        {!!machines.length && (
+          <MachineSegments
+            label="Machine for recorded set"
+            options={[...machines.map((m) => m.id), null]}
+            selected={machine}
+            onSelect={setMachine}
+          />
+        )}
         <label>
           Weight ({unit})
           <input
@@ -113,6 +135,8 @@ export function ExerciseEditor({
       : newExercise(""),
   );
   const [e, set] = useState(initial);
+  const [initialMachines] = useState(() => machinesFor(s.data, initial.id));
+  const [machines, setMachines] = useState<MachineOption[]>(initialMachines);
   const [rest, setRest] = useState(String(e.rest_seconds ?? "")),
     [file, setFile] = useState<File | null>(null),
     [error, setError] = useState(""),
@@ -121,6 +145,11 @@ export function ExerciseEditor({
     set({ ...e, [k]: v });
   async function save(event: FormEvent) {
     event.preventDefault();
+    const machineError = validateMachines(machines);
+    if (machineError) {
+      setError(machineError);
+      return;
+    }
     if (
       !e.name.trim() ||
       (rest !== "" && !whole(rest, 0)) ||
@@ -167,6 +196,10 @@ export function ExerciseEditor({
               else Object.assign(current, { [key]: edited[key] });
             }
           } else f.data.exercises[e.id] = edited;
+          if (machines !== initialMachines) {
+            saveMachines(f.data, e.id, initialMachines, machines);
+            refreshMachines(f);
+          }
         })
       )
         onClose();
@@ -181,7 +214,7 @@ export function ExerciseEditor({
       title={exercise ? "Edit exercise" : "New exercise"}
       onClose={onClose}
     >
-      <form onSubmit={save}>
+      <form className="exercise-editor" onSubmit={save}>
         <label>
           Name
           <input
@@ -218,6 +251,7 @@ export function ExerciseEditor({
             </button>
           </div>
         </fieldset>
+        <MachineEditor options={machines} onChange={setMachines} />
         <fieldset className="tracking-field">
           <legend>Muscle groups</legend>
           <div className="muscle-options">
@@ -401,24 +435,51 @@ export function Library() {
 }
 export function ExerciseDetail({
   id,
+  machineId,
   onClose,
 }: {
   id: string;
+  machineId?: string | null;
   onClose: () => void;
 }) {
   const { s, run, ask } = useUI(),
     e = s.data.exercises[id],
     unit = prefs(s).unit;
   const [edit, setEdit] = useState(false),
+    [machine, setMachine] = useState(machineId),
     [correct, setCorrect] = useState<SetRecord | null>(null);
   if (!e) return null;
+  const records = Object.values(s.data.completed_sets).filter(
+    (r) => s.data.occurrences[r.occurrence_id].exercise_id === id,
+  );
+  const recorded = new Set(records.map((r) => r.machine_id ?? null));
+  const machines: (string | null)[] = machinesFor(s.data, id, true)
+    .filter((m) => !m.archived || recorded.has(m.id))
+    .map((m) => m.id);
+  if (machines.length && recorded.has(null)) machines.push(null);
+  const latestRecord = records.sort(
+    (a, b) => b.completed_at - a.completed_at,
+  )[0];
+  const selected =
+    machine !== undefined && machines.includes(machine)
+      ? machine
+      : latestRecord
+        ? (latestRecord.machine_id ?? null)
+        : (machines[0] ?? null);
   const history = Object.values(s.data.workouts)
     .sort((a, b) => b.started_at - a.started_at)
     .map((w) => ({
       w,
       occ: occurrences(s.data, w.id)
-        .map((o, i) => ({ o, pos: i + 1, rows: sets(s.data, o.id) }))
-        .filter((v) => v.o.exercise_id === id && v.rows.length),
+        .map((o, i) => ({ o, pos: i + 1 }))
+        .filter(({ o }) => o.exercise_id === id)
+        .map((v) => ({
+          ...v,
+          rows: sets(s.data, v.o.id).filter(
+            (r) => (r.machine_id ?? null) === selected,
+          ),
+        }))
+        .filter((v) => v.rows.length),
     }))
     .filter((v) => v.occ.length);
   const latest = history[0];
@@ -481,6 +542,12 @@ export function ExerciseDetail({
           {e.archived ? "Restore" : "Archive"}
         </button>
       </div>
+      <MachineSegments
+        label="Machine history"
+        options={machines}
+        selected={selected}
+        onSelect={setMachine}
+      />
       {latest && (
         <section
           className="last-session"

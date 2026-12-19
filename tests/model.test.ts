@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { machinesFor, saveMachines } from "../src/data/machines";
 import { diff, merge, resolve } from "../src/data/merge";
 import {
   addSetRow,
@@ -16,12 +17,16 @@ import {
   move,
   newExercise,
   occurrences,
+  previous,
+  refreshMachines,
   removeRoutine,
   removeWorkoutRecords,
   resume,
   type SessionData,
+  selectMachine,
   sets,
   start,
+  suggestedWeightKg,
   supersetRounds,
   undo,
   workoutRecords,
@@ -45,6 +50,78 @@ function fixture() {
   s.data.exercises[exercise.id] = exercise;
   return { s, exercise };
 }
+describe("exercise machines", () => {
+  it("isolates draft weights, completed sets and historical suggestions, including after undo and resume", () => {
+    const { s, exercise } = fixture();
+    const a = { id: ids(), name: "Cable" },
+      b = { id: ids(), name: "Plate" };
+    saveMachines(s.data, exercise.id, [], [a, b]);
+    const workout = start(s, null, 10);
+    const id = append(s, exercise, true, 11);
+    const o = s.data.occurrences[id];
+    const view = s.local.sections[id];
+    view.rows[1].weight = "100";
+    selectMachine(s, o, b.id);
+    changeUnit(s, "kg");
+    expect(view.rows[1].weight).toBeUndefined();
+    selectMachine(s, o, a.id);
+    expect(view.rows[1].weight).toBe(displayWeight(kilograms(100, "lb"), "kg"));
+    Object.assign(view.rows[1], { weight: "40", amount: "8" });
+    complete(s, id, 1, true, 12);
+    addSetRow(s, id);
+    selectMachine(s, o, b.id);
+    expect(view.rows[2].amount).toBe("");
+    expect(suggestedWeightKg(s, id, 2, view.rows[2])).toBeUndefined();
+    Object.assign(view.rows[2], { weight: "65", amount: "12" });
+    complete(s, id, 2, true, 13);
+    selectMachine(s, o, a.id);
+    addSetRow(s, id);
+    expect(suggestedWeightKg(s, id, 3, view.rows[3])).toBe(40);
+    undo(s, sets(s.data, id)[1].id);
+    expect(view.machineId).toBe(b.id);
+    expect(view.rows[2]).toMatchObject({ weight: "65", amount: "12" });
+    complete(s, id, 2, true, 14);
+    finishWorkout(s, 15);
+    resume(s, workout, 16);
+    expect(s.local.sections[id].machineId).toBe(b.id);
+    expect(previous(s.data, exercise, 20)).toEqual([]);
+    expect(previous(s.data, exercise, 20, a.id)).toMatchObject([
+      { weight_kg: 40, amount: 8 },
+    ]);
+    expect(previous(s.data, exercise, 20, b.id)).toMatchObject([
+      { weight_kg: 65, amount: 12 },
+    ]);
+    exercise.tracking = "timed";
+    expect(previous(s.data, exercise, 20, b.id)).toEqual([]);
+  });
+
+  it("archives options without losing offline sets and restores them by name", () => {
+    const { s, exercise } = fixture();
+    const machine = { id: ids(), name: "Stack" };
+    saveMachines(s.data, exercise.id, [], [machine]);
+    start(s, null, 10);
+    const id = append(s, exercise, false, 11);
+    const base = structuredClone(s.data);
+    const remote = structuredClone(base);
+    saveMachines(remote, exercise.id, [machine], []);
+    s.local.sections[id].rows[1].amount = "7";
+    complete(s, id, 1, true, 12);
+    const result = merge(base, s.data, remote);
+    expect(result.conflicts).toEqual([]);
+    s.data = result.data;
+    refreshMachines(s);
+    expect(s.local.sections[id].machineId).toBeNull();
+    expect(machinesFor(s.data, exercise.id)).toEqual([]);
+    expect(sets(s.data, id)[0].machine_id).toBe(machine.id);
+    saveMachines(s.data, exercise.id, [], [{ id: ids(), name: " STACK " }]);
+    refreshMachines(s);
+    expect(s.local.sections[id].machineId).toBe(machine.id);
+    start(s, null, 20);
+    const next = append(s, exercise, true, 21);
+    expect(s.local.sections[next].rows[1].previous?.amount).toBe(7);
+  });
+});
+
 it("merges each muscle group independently across offline devices", () => {
   const { s, exercise } = fixture();
   const chest = 1,

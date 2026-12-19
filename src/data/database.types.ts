@@ -60,6 +60,7 @@ export type Database = {
           amount: number;
           completed_at: number;
           id: string;
+          machine_id: string | null;
           occurrence_id: string;
           set_number: number;
           tracking: Database["public"]["Enums"]["measurement"];
@@ -71,6 +72,7 @@ export type Database = {
           amount: number;
           completed_at: number;
           id: string;
+          machine_id?: string | null;
           occurrence_id: string;
           set_number: number;
           tracking: Database["public"]["Enums"]["measurement"];
@@ -81,6 +83,7 @@ export type Database = {
           amount?: number;
           completed_at?: number;
           id?: string;
+          machine_id?: string | null;
           occurrence_id?: string;
           set_number?: number;
           tracking?: Database["public"]["Enums"]["measurement"];
@@ -89,10 +92,53 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "completed_sets_user_id_machine_id_fkey";
+            columns: ["user_id", "machine_id"];
+            isOneToOne: false;
+            referencedRelation: "exercise_machines";
+            referencedColumns: ["user_id", "id"];
+          },
+          {
             foreignKeyName: "completed_sets_user_id_occurrence_id_fkey";
             columns: ["user_id", "occurrence_id"];
             isOneToOne: false;
             referencedRelation: "occurrences";
+            referencedColumns: ["user_id", "id"];
+          },
+        ];
+      };
+      exercise_machines: {
+        Row: {
+          archived: boolean;
+          exercise_id: string;
+          id: string;
+          name: string;
+          rank: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          archived?: boolean;
+          exercise_id: string;
+          id: string;
+          name: string;
+          rank: number;
+          user_id: string;
+        };
+        Update: {
+          archived?: boolean;
+          exercise_id?: string;
+          id?: string;
+          name?: string;
+          rank?: number;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "exercise_machines_user_id_exercise_id_fkey";
+            columns: ["user_id", "exercise_id"];
+            isOneToOne: false;
+            referencedRelation: "exercises";
             referencedColumns: ["user_id", "id"];
           },
         ];

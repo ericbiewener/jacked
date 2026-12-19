@@ -31,7 +31,7 @@ The app is centered on reusable exercises and routines, with minimal interaction
 | User settings | Preferences such as rest duration between sets. | Supabase |
 | Rest timer | Countdown triggered by completing a set. | Client-side runtime state, recoverable locally |
 
-An exercise can belong to any number of routines. Its history always belongs to the exercise itself, regardless of the routine in which it was performed or whether it was added ad hoc.
+An exercise can belong to any number of routines. Its history follows the exercise and selected machine across routines, Quick Add and PT.
 
 ## 3. Hosting, authentication and user data
 
@@ -58,6 +58,7 @@ Users can create and manage their own exercises. Each exercise contains:
 | Image | Optional representative image of the exercise. |
 | Demo video URL | Optional link to a demonstration video. |
 | Tracking type | Either repetitions or timed. Defaults to repetitions. |
+| Machines | Optional named choices for an exercise. Each machine has its own set history. |
 | Muscle groups | Optional tags for Chest, Back, Arms, Legs, Core, and Shoulders. An exercise can have any combination of these tags. |
 | Notes | Optional persistent free-text notes, such as machine settings, seat height, form cues, or grip position. |
 | Rest duration override | Optional exercise-specific rest duration; otherwise inherits the user's global preference. |
@@ -89,6 +90,7 @@ Timed exercises, such as planks, still support weight because the movement may b
 - Filter by muscle group in the library, Quick Add, and the routine and superset pickers. Selecting **All** clears the group filter and keeps the current name search.
 - View an exercise's details, notes, image, demo link, and history.
 - Edit an existing exercise.
+- Add, rename or remove machines in the exercise editor. Renaming keeps the machine's history. Removing a machine hides it from new sets and leaves its history available. Adding the same name again restores that machine.
 - Archive obsolete exercises. Keep their details and history accessible, and exclude them from Quick Add and the picker for new routine entries.
 - Allow an existing exercise to be added to multiple routines without duplicating its definition or splitting its history.
 
@@ -158,6 +160,7 @@ Workouts open in a full-screen view of the first visible exercise. An empty work
 The overview displays each visible exercise occurrence in workout order with the following details and controls.
 
 - Exercise name, optional subtitle, and image thumbnail if available.
+- A segmented machine selector when the exercise has machine options. Each occurrence starts on the first option. Switching machines restores that machine's drafts and suggestions. Completed sets keep the machine used when logged.
 - Access to exercise notes, history, and demo video.
 - A list or table of set rows.
 - Controls to add and remove sets.
@@ -179,10 +182,10 @@ The workout screen must support fast one-handed use on a phone: large tap target
 Routine entries and Quick Add use the same history lookup when adding an exercise.
 
 1. Consider workouts with an original start time earlier than the current workout's original start. Use synced history together with this user's locally queued completions, corrections, and deletions.
-2. Keep only completed sets for the same library exercise and tracking type. Select the workout with the latest start time among those with a match.
+2. Keep only completed sets for the same library exercise, machine and tracking type. Sets with no machine match only other sets with no machine. Select the workout with the latest start time among those with a match.
 3. In that workout, select the occurrence with the latest matching set completion time. Use its matching sets as the historical defaults. A later correction preserves the set's original completion time.
 
-Initially suggest the weight from the highest-numbered completed set in that occurrence for every row. During the workout, a weight entered or recorded on a set becomes the default for later sets in the same exercise occurrence until another weight is entered. Match reps or duration by set number. Prefill the suggested weight so it can be selected, replaced, or cleared. Show suggested reps or seconds as a placeholder. Tapping the completion button accepts the displayed values.
+Initially suggest the weight from the highest-numbered matching set in that occurrence for every row. During the workout, a weight entered or recorded on a set becomes the default for later sets on that machine in the same exercise occurrence until another weight is entered. Match reps or duration by set number. Prefill the suggested weight so it can be selected, replaced, or cleared. Show suggested reps or seconds as a placeholder. Tapping the completion button accepts the displayed values.
 
 For example, if the previous bench press performance consisted of:
 
@@ -310,6 +313,7 @@ Each recorded set carries enough information to support chronological history an
 - Owner/user ID.
 - Exercise occurrence ID, referencing the workout entry that supplies the workout ID, exercise ID, and position.
 - Set number within that occurrence.
+- Machine ID when a machine is selected.
 - Weight and weight unit (or equivalent canonical weight representation).
 - Tracking type and reps or duration.
 - Timestamp of completion.
@@ -319,7 +323,7 @@ History must be independent of routines, but associated with workouts. The same 
 An **exercise performance** consists of the completed sets for one occurrence. The library exercise ID connects performances across workouts and across repeated entries within a workout.
 
 - Preserve the workout and occurrence IDs across reloads.
-- Select historical defaults using the workout, tracking type, and occurrence rules in section 6.4.
+- Select historical defaults using the workout, machine, tracking type, and occurrence rules in section 6.4.
 - Show completed sets in set order, including when a previous performance contained fewer sets than the current one.
 - Do not create history records for uncompleted rows.
 - If a performance only has some sets completed, those completed sets are still valid history.
@@ -329,6 +333,7 @@ An **exercise performance** consists of the completed sets for one occurrence. T
 Each exercise has a history screen, reachable from the exercise library and workout screen.
 
 - Show the full chronological history grouped by workout. Within each workout, show repeated performances separately in their saved workout order.
+- Filter both the session summary and history by machine. Keep earlier unassigned sets under **No machine** and allow assigning or changing a machine when correcting a set.
 - Show dates/times, set numbers, weight, reps or duration, and the associated unit.
 - Allow editing and explicitly deleting previously recorded sets.
 - Correct the affected record without changing unrelated history.
@@ -394,6 +399,7 @@ This is a logical model, not a required SQL schema. Choose appropriate data type
 | Entity/table | Illustrative fields |
 | --- | --- |
 | exercises | id, user_id, name, subtitle, image reference, demo_url, tracking_type, muscle_groups, notes, rest_seconds_override, last_quick_added_at, archived_at |
+| exercise_machines | id, user_id, exercise_id, name, rank, archived |
 | routines | id, user_id, name, is_combo |
 | routine_parts | id, user_id, combo_id, routine_id, rank |
 | combo_supersets | id, user_id, part_id, entry_id, partner_ids, source_index, rest_index |
@@ -401,7 +407,7 @@ This is a logical model, not a required SQL schema. Choose appropriate data type
 | workouts | id, user_id, started_at (original start), ended_at (latest close, nullable while active), duration_seconds (cumulative active time), originating_routine_id (nullable) |
 | workout_intervals | id, workout_id, started_at, ended_at (nullable until this interval is closed) |
 | workout_exercises | id (occurrence ID), workout_id, exercise_id, position |
-| completed_sets | id, user_id, workout_exercise_id, set_number, weight, weight_unit, tracking_type, reps, duration_seconds, completed_at |
+| completed_sets | id, user_id, workout_exercise_id, machine_id, set_number, weight, weight_unit, tracking_type, reps, duration_seconds, completed_at |
 | user_settings | user_id, default_rest_seconds, weight_unit, keep_screen_awake |
 
 Implementation considerations:

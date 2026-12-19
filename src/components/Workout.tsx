@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { machineName } from "../data/machines";
 import {
   addSetRow,
   append,
@@ -28,6 +29,7 @@ import {
   displayWeight,
   elapsed,
   getSection,
+  matchesPlan,
   type Occurrence,
   occurrences,
   prefs,
@@ -51,6 +53,7 @@ import {
 } from "../data/supersets";
 import { unlockAudio } from "../device";
 import { EditSet } from "./Library";
+import { useMachinePicker } from "./Machines";
 import { SupersetEditor } from "./SupersetEditor";
 import {
   clock,
@@ -293,11 +296,11 @@ function SetRow({
       unit,
       previous:
         view.history?.[n] ??
-        (last?.tracking === view.tracking ? last : undefined),
+        (last && matchesPlan(last, view) ? last : undefined),
     };
     return (
       <DraftRow
-        key={`${n}-${unit}`}
+        key={`${n}-${unit}-${view.machineId}`}
         o={o}
         n={n}
         current={current}
@@ -352,6 +355,11 @@ function SetRow({
             },
           ]}
         />
+        {(r.machine_id || view.machineId) && (
+          <small className="logged-machine">
+            {machineName(s.data, r.machine_id)}
+          </small>
+        )}
       </div>
       {edit && <EditSet record={edit} onClose={() => setEdit(null)} />}
     </>
@@ -369,12 +377,14 @@ function setNumbers(view: Section, rec: SetRecord[]) {
 
 export function SetTable({ o, nums }: { o: Occurrence; nums?: number[] }) {
   const { s, run } = useUI();
+  const { picker, switching } = useMachinePicker();
   const view = getSection(s, o.id);
   const unit = prefs(s).unit;
   const numbers = nums ?? setNumbers(view, sets(s.data, o.id));
   const current = numbers.find((n) => !s.data.completed_sets[setId(o.id, n)]);
   return (
     <div className="set-table">
+      {picker(o)}
       <div className="set-row row-head">
         <span>Set</span>
         <span>Weight ({unit})</span>
@@ -383,7 +393,7 @@ export function SetTable({ o, nums }: { o: Occurrence; nums?: number[] }) {
         <span />
       </div>
       {numbers.map((n) => (
-        <SetRow key={n} o={o} n={n} current={n === current} />
+        <SetRow key={n} o={o} n={n} current={!switching && n === current} />
       ))}
       <button
         type="button"
@@ -527,7 +537,10 @@ function ExerciseCard({
         <Menu
           label={`Options for ${e.name}`}
           items={[
-            { text: "Notes and history", action: () => detail(e.id) },
+            {
+              text: "Notes and history",
+              action: () => detail(e.id, view.machineId),
+            },
             ...actions,
             {
               text: rec.length
@@ -553,6 +566,7 @@ function SupersetCard({
 }) {
   const { s, detail, run } = useUI();
   const [review, setReview] = useState<number | null>(null);
+  const { picker, switching } = useMachinePicker();
   const { visible, completed, last } = supersetRounds(s, members);
   const sectionId = visible[0].id;
   const focused = !onMaximize;
@@ -690,7 +704,9 @@ function SupersetCard({
                         <button
                           type="button"
                           disabled={future}
-                          onClick={() => detail(e.id)}
+                          onClick={() =>
+                            detail(e.id, s.local.sections[o.id].machineId)
+                          }
                         >
                           {e.name}
                         </button>
@@ -698,11 +714,12 @@ function SupersetCard({
                       </div>
                       {e.subtitle && <small>{e.subtitle}</small>}
                     </div>
+                    {round === current && !completed[i].has(round) && picker(o)}
                     {!sharedLabels && labels(o.id)}
                     <SetRow
                       o={o}
                       n={round}
-                      current={round === current}
+                      current={!switching && round === current}
                       inRound
                     />
                   </section>

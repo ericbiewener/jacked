@@ -1,6 +1,7 @@
 import { v5 } from "uuid";
 import { comboPartBlocks, pruneComboSupersets } from "./combo-supersets";
 import type { Database } from "./database.types";
+import { machinesFor } from "./machines";
 import { exerciseBlocks, restMember } from "./supersets";
 
 type Tables = Database["public"]["Tables"];
@@ -16,6 +17,7 @@ export type Preferences = Entity<"settings">;
 export type Unit = Preferences["unit"];
 export const tables = [
   "exercises",
+  "exercise_machines",
   "routines",
   "routine_parts",
   "combo_supersets",
@@ -32,6 +34,7 @@ export type Journal = { [K in Table]: Record<string, Entity<K>> };
 export function emptyJournal(): Journal {
   return {
     exercises: {},
+    exercise_machines: {},
     routines: {},
     routine_parts: {},
     combo_supersets: {},
@@ -61,9 +64,13 @@ export interface Draft {
   unit: Unit;
   previous?: Pick<SetRecord, "weight_kg" | "amount">;
 }
-export interface Section {
+interface SetPlan {
   rows: Record<number, Draft>;
   history: Record<number, NonNullable<Draft["previous"]>>;
+}
+export interface Section extends SetPlan {
+  machineId: string | null;
+  otherMachines?: Record<string, SetPlan>;
   collapsed: boolean;
   supersetCollapsed?: boolean;
   hidden: boolean;
@@ -249,7 +256,12 @@ export function elapsed(d: Journal, id: string, liveUntil?: number) {
   }
   return Math.floor(total / 1000);
 }
-export function previous(d: Journal, e: Exercise, start: number): SetRecord[] {
+export function previous(
+  d: Journal,
+  e: Exercise,
+  start: number,
+  machineId: string | null = null,
+): SetRecord[] {
   const candidates = Object.values(d.occurrences)
     .filter(
       (o) =>
@@ -258,7 +270,10 @@ export function previous(d: Journal, e: Exercise, start: number): SetRecord[] {
     .map((o) => ({
       o,
       start: d.workouts[o.workout_id].started_at,
-      rows: sets(d, o.id).filter((s) => s.tracking === e.tracking),
+      rows: sets(d, o.id).filter(
+        (s) =>
+          s.tracking === e.tracking && (s.machine_id ?? null) === machineId,
+      ),
     }))
     .filter((p) => p.rows.length)
     .sort(
@@ -274,22 +289,30 @@ export function section(
   s: SessionData,
   o: Occurrence,
   collapsed = false,
+  start = s.data.workouts[o.workout_id].started_at,
 ): Section {
   const e = s.data.exercises[o.exercise_id];
-  return exerciseSection(
-    s,
-    e,
-    s.data.workouts[o.workout_id].started_at,
+  const options = machinesFor(s.data, e.id);
+  const recorded = options.length
+    ? sets(s.data, o.id).at(-1)?.machine_id
+    : null;
+  const machineId =
+    options.find((m) => m.id === recorded)?.id ?? options[0]?.id ?? null;
+  return {
+    ...setPlan(s, e, start, machineId),
+    machineId,
+    hidden: false,
     collapsed,
-  );
+    tracking: e.tracking,
+  };
 }
-export function exerciseSection(
+function setPlan(
   s: SessionData,
   e: Exercise,
   start: number,
-  collapsed = false,
-): Section {
-  const history = previous(s.data, e, start);
+  machineId: string | null,
+): SetPlan {
+  const history = previous(s.data, e, start, machineId);
   const count = history.at(-1)?.set_number ?? 1;
   const rows: Section["rows"] = {};
   for (let n = 1; n <= count; n++) {
@@ -310,10 +333,74 @@ export function exerciseSection(
         { weight_kg: r.weight_kg, amount: r.amount },
       ]),
     ),
-    hidden: false,
-    collapsed,
-    tracking: e.tracking,
   };
+}
+export function selectMachine(
+  s: SessionData,
+  o: Occurrence,
+  machineId: string | null,
+) {
+  const view = getSection(s, o.id);
+  if (!view || view.machineId === machineId) return;
+  const exercise = s.data.exercises[o.exercise_id];
+  const options = machinesFor(s.data, exercise.id);
+  if (
+    options.length
+      ? !options.some((m) => m.id === machineId)
+      : machineId !== null
+  )
+    throw Error("This machine is no longer available.");
+
+  // Keep unfinished inputs and the original history snapshot for each machine.
+  view.otherMachines ??= {};
+  const plans = view.otherMachines;
+  plans[view.machineId ?? ""] = { rows: view.rows, history: view.history };
+  const plan =
+    plans[machineId ?? ""] ??
+    setPlan(
+      s,
+      { ...exercise, tracking: view.tracking },
+      s.data.workouts[o.workout_id]?.started_at ?? Date.now(),
+      machineId,
+    );
+  // Switching after logging a set should leave the next open row editable
+  // even when the new machine's history ends before that row.
+  const current = Object.keys(view.rows)
+    .map(Number)
+    .find((n) => !s.data.completed_sets[setId(o.id, n)]);
+  if (current && current > 1 && sets(s.data, o.id).length)
+    plan.rows[current] ??= {
+      unit: prefs(s).unit,
+      amount: "",
+      previous: plan.history?.[current],
+    };
+  delete plans[machineId ?? ""];
+  Object.assign(view, plan, { machineId });
+}
+
+// Exercise edits and sync can change the options while a workout or PT is open.
+export function refreshMachines(s: SessionData) {
+  for (const [id, view] of Object.entries({
+    ...s.local.sections,
+    ...s.local.pt,
+  })) {
+    const o = s.local.pt?.[id]?.pt.occurrence ?? s.data.occurrences[id];
+    if (!o) continue;
+    const options = machinesFor(s.data, o.exercise_id);
+    if (!options.some((m) => m.id === view.machineId))
+      selectMachine(s, o, options[0]?.id ?? null);
+  }
+}
+
+export function matchesPlan(record: SetRecord, view: Section) {
+  return (
+    record.tracking === view.tracking &&
+    (record.machine_id ?? null) === view.machineId
+  );
+}
+
+export function setPlans(view: Section) {
+  return [view, ...Object.values(view.otherMachines ?? {})];
 }
 export function finishWorkout(s: SessionData, now: number) {
   const i = s.local.interval && s.data.intervals[s.local.interval];
@@ -419,7 +506,7 @@ export function suggestedWeightKg(
   for (let prior = n - 1; prior > 0; prior--) {
     const record = s.data.completed_sets[setId(occ, prior)];
     if (record) {
-      if (record.tracking === view.tracking) return record.weight_kg;
+      if (matchesPlan(record, view)) return record.weight_kg;
       continue;
     }
     const draft = view.rows[prior];
@@ -459,7 +546,9 @@ export function addSetRow(s: SessionData, occ: string, setNumber?: number) {
   const draft = view.rows[lastNumber];
   const weightKg =
     lastRecord?.set_number === lastNumber
-      ? lastRecord.weight_kg
+      ? matchesPlan(lastRecord, view)
+        ? lastRecord.weight_kg
+        : undefined
       : draft && draftWeightKg(s, occ, lastNumber, draft);
   const unit = prefs(s).unit;
   const n = setNumber ?? lastNumber + 1;
@@ -533,6 +622,7 @@ export function prepareCompletion(
   const record: SetRecord = {
     id,
     occurrence_id: occ,
+    machine_id: view.machineId,
     set_number: n,
     tracking: view.tracking,
     weight_kg: weight,
@@ -589,12 +679,18 @@ export function undo(s: SessionData, id: string) {
   if (!rec) return;
   const view = getSection(s, rec.occurrence_id);
   if (view) {
+    const o = s.data.occurrences[rec.occurrence_id];
+    if (rec.machine_id && !s.data.exercise_machines[rec.machine_id].archived)
+      selectMachine(s, o, rec.machine_id);
     const unit = prefs(s).unit;
-    view.rows[rec.set_number] = {
-      weight: displayWeight(rec.weight_kg, unit),
-      amount: view.tracking === rec.tracking ? String(rec.amount) : "",
-      unit,
-    };
+    view.rows[rec.set_number] =
+      (rec.machine_id ?? null) === view.machineId
+        ? {
+            weight: displayWeight(rec.weight_kg, unit),
+            amount: view.tracking === rec.tracking ? String(rec.amount) : "",
+            unit,
+          }
+        : { amount: "", unit, previous: view.history?.[rec.set_number] };
   }
   delete s.data.completed_sets[id];
   if (s.local.timer?.set === id) s.local.timer = null;
@@ -613,7 +709,9 @@ export function move<T extends { rank: number; id: string }>(
   });
 }
 export function convertDrafts(s: SessionData, unit: Unit) {
-  for (const v of Object.values({ ...s.local.sections, ...s.local.pt }))
+  for (const v of Object.values({ ...s.local.sections, ...s.local.pt }).flatMap(
+    setPlans,
+  ))
     for (const row of Object.values(v.rows)) {
       if (row.unit !== unit && row.weight && validWeight(row.weight))
         row.weight = displayWeight(

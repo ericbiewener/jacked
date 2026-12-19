@@ -1,10 +1,5 @@
 import { v5 } from "uuid";
-import {
-  exerciseSection,
-  type Journal,
-  type PTEntry,
-  type SessionData,
-} from "./model";
+import { type Journal, type PTEntry, type SessionData, section } from "./model";
 import { weekdays } from "./schedule";
 
 export function ptScheduleLabel(days: number) {
@@ -96,5 +91,5 @@ export function togglePT(s: SessionData, pt: PTEntry, now: number) {
     return;
   }
   const start = s.data.workouts[workout_id]?.started_at ?? now;
-  sections[id] = { ...exerciseSection(s, exercise, start), pt };
+  sections[id] = { ...section(s, pt.occurrence, false, start), pt };
 }

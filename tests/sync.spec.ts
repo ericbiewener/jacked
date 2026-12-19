@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { createClient, type Session } from "@supabase/supabase-js";
 import type { Database, Json } from "../src/data/database.types";
+import { machinesFor, saveMachines } from "../src/data/machines";
 import { diff } from "../src/data/merge";
 import {
   append,
@@ -110,6 +111,11 @@ test("private Data API and two offline devices reconcile records and conflicts",
     const local = { owner, data: emptyJournal(), local: emptyDevice() };
     const e = newExercise("Test press");
     local.data.exercises[e.id] = e;
+    const machines = [
+      { id: ids(), name: "Chest press A" },
+      { id: ids(), name: "Chest press B" },
+    ];
+    saveMachines(local.data, e.id, [], machines);
     start(local, null, 100);
     const o = append(local, e, false, 102);
     Object.assign(local.local.sections[o].rows[1], {
@@ -171,6 +177,13 @@ test("private Data API and two offline devices reconcile records and conflicts",
     };
     const weight = async () =>
       displayWeight((await read()).completed_sets[set.id].weight_kg, "lb");
+    expect(machinesFor(await read(), e.id)).toMatchObject(machines);
+    expect((await read()).completed_sets[set.id].machine_id).toBe(
+      machines[0].id,
+    );
+    expect((await b.client.from("exercise_machines").select("*")).data).toEqual(
+      [],
+    );
     const first = await device(a.session),
       second = await device(a.session);
     await first.ctx.setOffline(true);
@@ -381,6 +394,9 @@ test("private Data API and two offline devices reconcile records and conflicts",
       first.page.getByText("1 set in Freestyle workout"),
     ).toBeVisible();
     await first.page.getByRole("button", { name: /^Test press/ }).click();
+    await first.page.getByRole("button", { name: machines[1].name }).click();
+    await expect(first.page.getByLabel("Set 1 weight in lb")).toHaveValue("");
+    await first.page.getByLabel("Set 1 weight in lb").fill("40");
     await first.page.getByLabel("Set 1 reps").fill("15");
     await first.page.getByLabel("Complete set 1").click();
     await expect(first.page.getByText("1 set in PT")).toBeVisible();
@@ -396,6 +412,12 @@ test("private Data API and two offline devices reconcile records and conflicts",
     await second.page.getByRole("button", { name: "PT", exact: true }).click();
     await expect(second.page.getByText("1 set in PT")).toBeVisible();
     await second.page.getByRole("button", { name: /^Test press/ }).click();
+    await expect(
+      second.page.getByRole("button", { name: machines[1].name }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(second.page.locator(".logged-machine")).toHaveText(
+      machines[1].name,
+    );
     await expect(
       second.page.locator(".logged .record-value").last(),
     ).toHaveText("15");
@@ -496,6 +518,21 @@ test("private Data API and two offline devices reconcile records and conflicts",
         expected_revision: revision,
         changes,
       });
+    const otherExercise = newExercise("Other press");
+    const invalidMachine = await write({
+      exercises: { put: [otherExercise] },
+      exercise_machines: {
+        put: [
+          {
+            ...synced.exercise_machines[machines[0].id],
+            exercise_id: otherExercise.id,
+          },
+        ],
+      },
+    });
+    expect(invalidMachine.error?.message).toContain(
+      "Machine belongs to another exercise",
+    );
     for (const invalid of [
       { ...custom, partner_ids: [ids()] },
       { ...custom, entry_id: template[0].id },

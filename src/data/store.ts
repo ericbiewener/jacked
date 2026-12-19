@@ -21,6 +21,7 @@ import {
   occurrences,
   prefs,
   prepareCompletion,
+  refreshMachines,
   removeWorkoutRecords,
   type SessionData,
   section,
@@ -57,6 +58,14 @@ function upgradeRoutines(journal: Journal) {
 }
 function upgradeJournal(s: Snapshot | undefined) {
   if (s) {
+    for (const journal of [s.data, s.base]) {
+      if (journal.exercise_machines) continue;
+      journal.exercise_machines = {};
+      for (const record of Object.values(journal.completed_sets))
+        record.machine_id ??= null;
+    }
+    for (const view of Object.values({ ...s.local.sections, ...s.local.pt }))
+      view.machineId ??= null;
     upgradeRoutines(s.data);
     upgradeRoutines(s.base);
     s.data.schedule_days ??= {};
@@ -266,6 +275,7 @@ export class JournalStore {
           throw Error("Sign in with the journal owner account.");
         // The phone can receive a new APK before the server migration is deployed.
         const supportsSchedule = remote.data.schedule_days !== undefined;
+        const supportsMachines = remote.data.exercise_machines !== undefined;
         const supportsCombos = remote.data.routine_parts !== undefined;
         const supportsComboSupersets =
           remote.data.combo_supersets !== undefined;
@@ -274,6 +284,7 @@ export class JournalStore {
         await this.update((s) => {
           if (s.conflicts.length || s.revision > remote.revision) return;
           remote.data.schedule_days ??= s.base.schedule_days;
+          remote.data.exercise_machines ??= s.base.exercise_machines;
           if (!supportsComboSupersets)
             remote.data.combo_supersets = s.base.combo_supersets;
           const merged = merge(s.base, s.data, remote.data);
@@ -287,11 +298,21 @@ export class JournalStore {
           if (s.local.active)
             for (const o of occurrences(s.data, s.local.active))
               s.local.sections[o.id] ??= section(s, o);
+          refreshMachines(s);
         }, false);
         this.refreshed = true;
         const s = this.snapshot;
         if (!s || s.conflicts.length || this.closed) return;
         const { changes } = diff(s.base, s.data);
+        if (
+          !supportsMachines &&
+          (changes.exercise_machines ||
+            changes.completed_sets?.put.some((r) => r.machine_id != null))
+        ) {
+          this.message =
+            "Changes are saved on this device. Machines will sync after the server update.";
+          return;
+        }
         if (!supportsComboSupersets && changes.combo_supersets) {
           this.message =
             "Changes are saved on this device. Combo supersets will sync after the server update.";

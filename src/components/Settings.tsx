@@ -2,8 +2,15 @@ import { Bell, CloudCheck, LogOut, RefreshCw } from "lucide-react";
 import { Switch } from "radix-ui";
 import { useMemo, useState } from "react";
 import type { ComboSuperset } from "../data/combo-supersets";
+import { machineName } from "../data/machines";
 import { type Conflict, diff, resolve } from "../data/merge";
-import { changeUnit, prefs, type Unit, whole } from "../data/model";
+import {
+  changeUnit,
+  prefs,
+  refreshMachines,
+  type Unit,
+  whole,
+} from "../data/model";
 import { ptScheduleLabel } from "../data/pt";
 import { scheduleDayLabel } from "../data/schedule";
 import { androidApp, workoutNotification } from "../native";
@@ -153,6 +160,11 @@ export function Settings({
     }
   }
   function conflictLabel(c: Conflict) {
+    if (c.table === "exercise_machines") {
+      const m =
+        s.data.exercise_machines[c.id] ?? s.base.exercise_machines[c.id];
+      return `${s.data.exercises[m.exercise_id].name} · Machine ${m.name}`;
+    }
     if (c.table === "combo_supersets") {
       const custom = (c.mine ?? c.theirs) as ComboSuperset;
       const part = s.data.routine_parts[custom.part_id];
@@ -200,13 +212,15 @@ export function Settings({
             s.data.exercises[occ.exercise_id]?.name,
             workout && dateLabel(workout.started_at),
             `Set ${rec.set_number}`,
-            c.field === "weight_kg"
-              ? "Weight"
-              : c.field === "amount"
-                ? rec.tracking === "timed"
-                  ? "Seconds"
-                  : "Reps"
-                : "Recorded set",
+            c.field === "machine_id"
+              ? "Machine"
+              : c.field === "weight_kg"
+                ? "Weight"
+                : c.field === "amount"
+                  ? rec.tracking === "timed"
+                    ? "Seconds"
+                    : "Reps"
+                  : "Recorded set",
           ]
             .filter(Boolean)
             .join(" · ");
@@ -221,6 +235,8 @@ export function Settings({
   }
   function describeVersion(c: Conflict, side: "mine" | "theirs") {
     const value = c[side];
+    if (c.table === "completed_sets" && c.field === "machine_id")
+      return machineName(s.data, typeof value === "string" ? value : null);
     if (c.table === "combo_supersets") {
       if (!value) return "Reset superset";
       const custom = value as ComboSuperset;
@@ -260,8 +276,13 @@ export function Settings({
     if (value === null) return c.field ? "Unset" : "Deleted";
     if (typeof value !== "object")
       return String(value) + (c.field === "weight_kg" ? " kg" : "");
-    if ("set_number" in value)
-      return `Set ${value.set_number} · ${value.weight_kg} kg × ${value.amount} ${value.tracking === "reps" ? "reps" : "seconds"}`;
+    if ("set_number" in value) {
+      const machine =
+        typeof value.machine_id === "string"
+          ? ` · ${machineName(s.data, value.machine_id)}`
+          : "";
+      return `Set ${value.set_number}${machine} · ${value.weight_kg} kg × ${value.amount} ${value.tracking === "reps" ? "reps" : "seconds"}`;
+    }
     return Object.entries(value)
       .filter(([k]) => k !== "id" && !k.endsWith("_id"))
       .map(([k, v]) => `${k.replaceAll("_", " ")}: ${v}`)
@@ -293,6 +314,7 @@ export function Settings({
                     );
                     if (idx >= 0) {
                       resolve(f.data, f.conflicts[idx], side);
+                      if (c.table === "exercise_machines") refreshMachines(f);
                       f.conflicts.splice(idx, 1);
                     }
                   })

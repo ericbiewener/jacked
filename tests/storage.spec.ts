@@ -48,7 +48,13 @@ test("an older workout draft keeps its suggested load and starts rest on complet
           get.onsuccess = () => {
             const s = get.result as Snapshot;
             delete s.cacheVersion;
+            for (const journal of [s.data, s.base]) {
+              Reflect.deleteProperty(journal, "exercise_machines");
+              for (const record of Object.values(journal.completed_sets))
+                Reflect.deleteProperty(record, "machine_id");
+            }
             const [occ] = Object.keys(s.local.sections);
+            Reflect.deleteProperty(s.local.sections[occ], "machineId");
             s.local.sections[occ].rows[1].weight = "";
             Object.assign(s.data.occurrences[occ], { ignore_rest_timer: true });
             s.conflicts.push({

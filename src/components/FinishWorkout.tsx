@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { setId } from "../data/model";
+import { setId, setPlans } from "../data/model";
 import {
   type RoutineChoice,
   workoutRoutineChanges,
@@ -41,13 +41,15 @@ export function FinishWorkout({
   }, [s.local.active, prompt.workoutId, onClose]);
   if (!w || s.local.active !== prompt.workoutId) return null;
   const hasDraft = Object.entries(s.local.sections).some(([id, view]) =>
-    Object.entries(view.rows).some(
-      ([n, row]) =>
-        (row.weight !== undefined ||
-          row.copiedWeightKg != null ||
-          row.stopwatchStartedAt != null ||
-          row.amount.trim()) &&
-        !s.data.completed_sets[setId(id, Number(n))],
+    setPlans(view).some(({ rows }) =>
+      Object.entries(rows).some(
+        ([n, row]) =>
+          (row.weight !== undefined ||
+            row.copiedWeightKg != null ||
+            row.stopwatchStartedAt != null ||
+            row.amount.trim()) &&
+          !s.data.completed_sets[setId(id, Number(n))],
+      ),
     ),
   );
   const description =

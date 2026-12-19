@@ -92,7 +92,7 @@ export function PhysicalTherapy() {
                 type="button"
                 className="icon"
                 aria-label={`Notes and history for ${exercise.name}`}
-                onClick={() => detail(exercise.id)}
+                onClick={() => detail(exercise.id, view?.machineId)}
               >
                 <Info />
               </button>
